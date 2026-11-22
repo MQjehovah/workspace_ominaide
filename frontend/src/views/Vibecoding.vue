@@ -1,19 +1,65 @@
 <template>
-  <div class="page-wrapper vibe-page" :class="{ mobile: isMobile }">
-    <div class="page-header vibe-header">
+  <div class="page-wrapper vibe-page" :class="{ mobile: isMobile }" :style="pageStyle">
+    <div v-if="isMobile" class="mobile-topbar">
+      <template v-if="!selected">
+        <div class="mt-title">
+          VibeCoding <span class="mt-count">{{ filteredSessions.length }}</span>
+        </div>
+        <div class="mt-right">
+          <el-select
+            v-model="selectedMachine"
+            clearable
+            placeholder="全部设备"
+            size="small"
+            class="mt-machine"
+            @change="onMachineChange"
+          >
+            <el-option
+              v-for="m in machines"
+              :key="m.machine_id"
+              :value="m.machine_id"
+              :label="`${m.name || m.machine_id}${m.online ? '' : ' · 离线'}`"
+            />
+          </el-select>
+          <el-button text :icon="Refresh" :loading="loadingSessions" @click="refreshAll" />
+          <el-button
+            circle
+            size="small"
+            type="primary"
+            :icon="Plus"
+            :disabled="!selectedMachine"
+            @click="openCreate"
+          />
+        </div>
+      </template>
+      <template v-else>
+        <el-button text :icon="ArrowLeft" class="mt-back" @click="backToList" />
+        <div class="mt-session">
+          <div class="mt-session-title">{{ selected.title || '未命名会话' }}</div>
+          <div class="mt-session-sub">
+            <span class="status-dot" :class="{ running, online: connected }"></span>
+            {{ running ? '运行中' : (connected ? '已连接' : '连接中…') }}
+          </div>
+        </div>
+        <el-dropdown trigger="click" @command="onMobileAction">
+          <el-button text :icon="MoreFilled" />
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="refresh">刷新</el-dropdown-item>
+              <el-dropdown-item v-if="running" command="stop">停止执行</el-dropdown-item>
+              <el-dropdown-item v-if="selected.project" command="copy">复制目录</el-dropdown-item>
+              <el-dropdown-item command="delete" divided>删除会话</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </template>
+    </div>
+
+    <div v-if="!isMobile" class="page-header vibe-header">
       <div class="header-left">
-        <el-button
-          v-if="isMobile && selected"
-          text
-          :icon="ArrowLeft"
-          class="back-btn"
-          @click="backToList"
-        >
-          会话
-        </el-button>
         <div>
           <h2>VibeCoding</h2>
-          <div class="sub" v-if="!isMobile">
+          <div class="sub">
             连接桌面端的 OpenCode，查看会话、实时输出并继续对话。
             <span v-if="selectedMachineName"> · {{ selectedMachineName }}</span>
           </div>
@@ -105,7 +151,12 @@
         </div>
 
         <template v-else>
-          <div class="session-head">
+          <div v-if="isMobile" class="mobile-session-meta">
+            <span class="ellipsis">{{ selected.project || '未知目录' }}</span>
+            <span v-if="selected.agent" class="agent-badge">{{ selected.agent }}</span>
+            <span class="ellipsis">{{ selected.machine_name || selected.machine_id }}</span>
+          </div>
+          <div v-if="!isMobile" class="session-head">
             <div class="head-info">
               <div class="head-title">{{ selected.title || '未命名会话' }}</div>
               <div class="head-sub">
@@ -144,6 +195,9 @@
             <div v-if="loadingDetail && !messages.length" class="main-empty">
               <el-icon class="is-loading"><Loading /></el-icon> 读取历史…
             </div>
+            <div v-else-if="!messages.length && !running" class="main-empty">
+              暂无消息，在下方输入指令开始。
+            </div>
             <div
               v-for="(message, index) in messages"
               :key="message.id || index"
@@ -179,9 +233,6 @@
                     <el-tag size="small" effect="plain">📄 {{ part.name || '文件' }}</el-tag>
                   </div>
                 </template>
-                <div v-if="!message.parts || !message.parts.length" class="msg-text muted">
-                  （空消息）
-                </div>
               </div>
             </div>
               <div v-if="running" class="typing">
@@ -258,14 +309,15 @@
             <el-input
               v-model="prompt"
               type="textarea"
-              :rows="isMobile ? 2 : 3"
+              :rows="isMobile ? 1 : 3"
+              :autosize="isMobile ? { minRows: 1, maxRows: 4 } : false"
               resize="none"
               placeholder="继续对话，例如：帮我修复这个报错…"
               @keydown.ctrl.enter.prevent="sendPrompt"
               @keydown.meta.enter.prevent="sendPrompt"
             />
             <div class="composer-actions">
-              <span class="hint">Ctrl/⌘ + Enter 发送</span>
+              <span class="hint" v-if="!isMobile">Ctrl/⌘ + Enter 发送</span>
               <el-button
                 type="primary"
                 :loading="sending"
@@ -280,7 +332,17 @@
       </main>
     </div>
 
-    <el-dialog v-model="createOpen" title="新建 OpenCode 会话" :width="isMobile ? '92%' : '520px'">
+    <button
+      v-if="isMobile && !selected"
+      class="mobile-fab"
+      :disabled="!selectedMachine"
+      aria-label="新建会话"
+      @click="openCreate"
+    >
+      ＋
+    </button>
+
+    <el-dialog v-model="createOpen" title="新建 OpenCode 会话" :fullscreen="isMobile" :width="isMobile ? '92%' : '520px'">
       <div class="create-form">
         <label>项目目录</label>
         <el-select
@@ -314,7 +376,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, CircleClose, CopyDocument, Delete, Loading, Plus, Refresh, Search, VideoCamera } from '@element-plus/icons-vue'
+import { ArrowLeft, CircleClose, CopyDocument, Delete, Loading, MoreFilled, Plus, Refresh, Search, VideoCamera } from '@element-plus/icons-vue'
 import client from '@/api/client'
 
 type AnyMap = Record<string, any>
@@ -340,6 +402,7 @@ const messagesEl = ref<HTMLElement | null>(null)
 const stickToBottom = ref(true)
 const showJump = ref(false)
 const isMobile = ref(false)
+const viewportHeight = ref(0)
 const searchText = ref('')
 let mediaQuery: MediaQueryList | null = null
 
@@ -372,6 +435,11 @@ const filteredSessions = computed(() => {
     )
   }
   return list
+})
+
+const pageStyle = computed(() => {
+  if (!isMobile.value || !viewportHeight.value) return undefined
+  return { height: `${viewportHeight.value}px` }
 })
 
 const selectedMachineName = computed(() => {
@@ -409,6 +477,16 @@ async function copyProject(): Promise<void> {
   } catch {
     ElMessage.warning('复制失败')
   }
+}
+
+function isRenderableMessage(message: AnyMap): boolean {
+  const parts = Array.isArray(message?.parts) ? message.parts : []
+  return parts.some((part: AnyMap) => {
+    const type = String(part?.type || '')
+    if (type === 'text' || type === 'reasoning') return String(part?.text || '').trim().length > 0
+    if (type === 'tool' || type === 'file') return true
+    return false
+  })
 }
 
 function keyOf(item: AnyMap): string {
@@ -491,7 +569,8 @@ async function loadDetail(silent = false): Promise<void> {
       `/vibecoding/machines/${encodeURIComponent(machineId)}/sessions/${encodeURIComponent(sessionId)}`,
     )
     detail.value = res.data || {}
-    messages.value = Array.isArray(res.data?.messages) ? res.data.messages : []
+    messages.value = (Array.isArray(res.data?.messages) ? res.data.messages : [])
+      .filter(isRenderableMessage)
     running.value = res.data?.running === true
     error.value = ''
     if (stickToBottom.value) scrollToBottom()
@@ -850,6 +929,9 @@ onMounted(async () => {
   mediaQuery = window.matchMedia('(max-width: 900px)')
   isMobile.value = mediaQuery.matches
   mediaQuery.addEventListener('change', onMediaChange)
+  updateViewport()
+  window.visualViewport?.addEventListener('resize', updateViewport)
+  window.addEventListener('resize', updateViewport)
   await loadMachines()
   await loadSessions()
   connectSocket()
@@ -858,6 +940,18 @@ onMounted(async () => {
   }, 5000)
 })
 
+function onMobileAction(command: string): void {
+  if (command === 'refresh') void refreshAll()
+  else if (command === 'stop') void stopSession()
+  else if (command === 'copy') void copyProject()
+  else if (command === 'delete') void deleteSession()
+}
+
+function updateViewport(): void {
+  viewportHeight.value = window.visualViewport?.height || window.innerHeight
+  if (stickToBottom.value) scrollToBottom()
+}
+
 function onMediaChange(event: MediaQueryListEvent): void {
   isMobile.value = event.matches
 }
@@ -865,6 +959,8 @@ function onMediaChange(event: MediaQueryListEvent): void {
 onBeforeUnmount(() => {
   disposed = true
   mediaQuery?.removeEventListener('change', onMediaChange)
+  window.visualViewport?.removeEventListener('resize', updateViewport)
+  window.removeEventListener('resize', updateViewport)
   clearInterval(sessionsTimer)
   clearInterval(detailTimer)
   clearTimeout(detailDebounce)
@@ -1103,6 +1199,78 @@ onBeforeUnmount(() => {
 }
 .jump-btn:hover { background: #4338ca; }
 
+.mobile-topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 2px 2px 8px;
+}
+.mt-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #111827;
+  letter-spacing: -.02em;
+}
+.mt-count {
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #94a3b8;
+}
+.mt-right { display: flex; align-items: center; gap: 4px; }
+.mt-machine { width: 132px; }
+.mt-back { margin-left: -8px; }
+.mt-session { flex: 1; min-width: 0; }
+.mt-session-title {
+  font-size: 14px;
+  font-weight: 650;
+  color: #111827;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mt-session-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: #cbd5e1; }
+.status-dot.running { background: #f59e0b; }
+.status-dot.online { background: #10b981; }
+.mobile-session-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 0;
+  font-size: 10.5px;
+  color: #94a3b8;
+  flex: 0 0 auto;
+}
+.mobile-session-meta .ellipsis { min-width: 0; }
+.mobile-fab {
+  position: fixed;
+  right: 18px;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  width: 54px;
+  height: 54px;
+  border: none;
+  border-radius: 50%;
+  background: #4f46e5;
+  color: #fff;
+  font-size: 26px;
+  line-height: 1;
+  box-shadow: 0 12px 28px -10px rgba(79, 70, 229, .9);
+  z-index: 5;
+  cursor: pointer;
+}
+.mobile-fab:disabled { opacity: .45; cursor: not-allowed; }
+
 @media (max-width: 900px) {
   .vibe-page.mobile {
     display: flex;
@@ -1134,6 +1302,7 @@ onBeforeUnmount(() => {
     height: 100%;
     max-height: none;
     border-radius: 14px;
+    padding-bottom: 84px;
   }
   .vibe-page.mobile .vibe-main {
     width: 100%;
