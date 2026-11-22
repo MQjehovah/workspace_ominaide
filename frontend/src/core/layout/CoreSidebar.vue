@@ -58,6 +58,10 @@
         <el-icon><Cpu /></el-icon>
         <span>项目</span>
       </el-menu-item>
+      <el-menu-item index="/vibecoding">
+        <el-icon><Monitor /></el-icon>
+        <span>VibeCoding</span>
+      </el-menu-item>
       <el-menu-item index="/workspaces">
         <el-icon><Box /></el-icon>
         <span>工作空间</span>

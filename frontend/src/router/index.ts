@@ -101,6 +101,12 @@ const router = createRouter({
           component: () => import('@/views/Projects.vue')
         },
         {
+          path: 'vibecoding',
+          name: 'Vibecoding',
+          meta: { title: 'VibeCoding' },
+          component: () => import('@/views/Vibecoding.vue')
+        },
+        {
           path: 'workspaces',
           name: 'Workspaces',
           meta: { title: '工作空间' },
