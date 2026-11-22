@@ -192,51 +192,60 @@
               class="messages"
               @scroll="onMessagesScroll"
             >
-            <div v-if="loadingDetail && !messages.length" class="main-empty">
-              <el-icon class="is-loading"><Loading /></el-icon> 读取历史…
-            </div>
-            <div v-else-if="!messages.length && !running" class="main-empty">
-              暂无消息，在下方输入指令开始。
-            </div>
-            <div
-              v-for="(message, index) in messages"
-              :key="message.id || index"
-              class="msg"
-              :class="message.role === 'user' ? 'is-user' : 'is-assistant'"
-            >
-              <div class="msg-role">
-                {{ message.role === 'user' ? '你' : (message.agent || 'OpenCode') }}
-                <span v-if="message.model" class="msg-model">{{ message.model }}</span>
+              <div v-if="loadingDetail && !messages.length" class="main-empty">
+                <el-icon class="is-loading"><Loading /></el-icon> 读取历史…
               </div>
-              <div class="msg-body">
-                <template v-for="(part, partIndex) in message.parts || []" :key="partIndex">
-                  <div v-if="part.type === 'text'" class="msg-text">{{ part.text }}</div>
-                  <div v-else-if="part.type === 'reasoning'" class="reasoning">
-                    <details>
-                      <summary>思考过程</summary>
-                      <pre>{{ part.text }}</pre>
-                    </details>
-                  </div>
-                  <div v-else-if="part.type === 'tool'" class="tool-row">
-                    <el-tag size="small" effect="plain">🛠 {{ part.name || 'tool' }}</el-tag>
-                    <span v-if="part.status" class="tool-status">{{ part.status }}</span>
-                    <el-button
-                      v-if="part.input && Object.keys(part.input).length"
-                      text
-                      size="small"
-                      @click="showToolInput(part)"
-                    >
-                      参数
-                    </el-button>
-                  </div>
-                  <div v-else-if="part.type === 'file'" class="tool-row">
-                    <el-tag size="small" effect="plain">📄 {{ part.name || '文件' }}</el-tag>
-                  </div>
-                </template>
+              <div v-else-if="!messages.length && !running" class="main-empty">
+                暂无消息，在下方输入指令开始。
               </div>
-            </div>
+              <div
+                v-for="(message, index) in messages"
+                :key="message.id || index"
+                class="msg"
+                :class="message.role === 'user' ? 'is-user' : 'is-assistant'"
+              >
+                <div v-if="message.role !== 'user'" class="msg-avatar">AI</div>
+                <div class="msg-content">
+                  <div class="msg-role">
+                    {{ message.role === 'user' ? '你' : (message.agent || 'OpenCode') }}
+                    <span v-if="message.model" class="msg-model">{{ message.model }}</span>
+                  </div>
+                  <div class="msg-bubble">
+                    <template v-for="(part, partIndex) in message.parts || []" :key="partIndex">
+                      <div
+                        v-if="part.type === 'text'"
+                        class="md-body"
+                        v-html="renderMarkdown(part.text)"
+                      ></div>
+                      <details v-else-if="part.type === 'reasoning'" class="reasoning">
+                        <summary>思考过程</summary>
+                        <div
+                          class="reasoning-body md-body"
+                          v-html="renderMarkdown(part.text)"
+                        ></div>
+                      </details>
+                      <div v-else-if="part.type === 'tool'" class="tool-call" :class="part.status">
+                        <span class="tool-icon">⚙</span>
+                        <span class="tool-name">{{ part.name || 'tool' }}</span>
+                        <span v-if="part.status" class="tool-status">{{ part.status }}</span>
+                        <button
+                          v-if="part.input && Object.keys(part.input).length"
+                          class="link-btn"
+                          @click="showToolInput(part)"
+                        >
+                          参数
+                        </button>
+                      </div>
+                      <div v-else-if="part.type === 'file'" class="tool-call">
+                        <span class="tool-icon">📄</span>
+                        <span class="tool-name">{{ part.name || '文件' }}</span>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+              </div>
               <div v-if="running" class="typing">
-                <span class="typing-dot"></span>
+                <span class="typing-dots"><i></i><i></i><i></i></span>
                 OpenCode 正在执行
               </div>
             </div>
@@ -306,27 +315,31 @@
           </div>
 
           <div class="composer">
-            <el-input
-              v-model="prompt"
-              type="textarea"
-              :rows="isMobile ? 1 : 3"
-              :autosize="isMobile ? { minRows: 1, maxRows: 4 } : false"
-              resize="none"
-              placeholder="继续对话，例如：帮我修复这个报错…"
-              @keydown.ctrl.enter.prevent="sendPrompt"
-              @keydown.meta.enter.prevent="sendPrompt"
-            />
-            <div class="composer-actions">
-              <span class="hint" v-if="!isMobile">Ctrl/⌘ + Enter 发送</span>
-              <el-button
-                type="primary"
-                :loading="sending"
-                :disabled="!prompt.trim() || !selected"
+            <div class="composer-box">
+              <el-input
+                v-model="prompt"
+                type="textarea"
+                :rows="isMobile ? 1 : 3"
+                :autosize="isMobile ? { minRows: 1, maxRows: 4 } : false"
+                resize="none"
+                class="composer-input"
+                placeholder="继续对话，例如：帮我修复这个报错…"
+                @keydown.ctrl.enter.prevent="sendPrompt"
+                @keydown.meta.enter.prevent="sendPrompt"
+              />
+              <button
+                type="button"
+                class="send-fab"
+                :disabled="sending || !prompt.trim() || !selected"
+                :title="sending ? '发送中' : '发送'"
+                aria-label="发送"
                 @click="sendPrompt"
               >
-                发送
-              </el-button>
+                <el-icon v-if="!sending"><Promotion /></el-icon>
+                <el-icon v-else class="is-loading"><Loading /></el-icon>
+              </button>
             </div>
+            <div v-if="!isMobile" class="composer-hint">Ctrl/⌘ + Enter 发送</div>
           </div>
         </template>
       </main>
@@ -376,10 +389,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, CircleClose, CopyDocument, Delete, Loading, MoreFilled, Plus, Refresh, Search, VideoCamera } from '@element-plus/icons-vue'
+import { ArrowLeft, CircleClose, CopyDocument, Delete, Loading, MoreFilled, Plus, Promotion, Refresh, Search, VideoCamera } from '@element-plus/icons-vue'
+import MarkdownIt from 'markdown-it'
+import DOMPurify from 'dompurify'
 import client from '@/api/client'
 
 type AnyMap = Record<string, any>
+
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
 const machines = ref<AnyMap[]>([])
 const sessions = ref<AnyMap[]>([])
@@ -477,6 +494,10 @@ async function copyProject(): Promise<void> {
   } catch {
     ElMessage.warning('复制失败')
   }
+}
+
+function renderMarkdown(text: string): string {
+  return DOMPurify.sanitize(md.render(String(text || '')))
 }
 
 function isRenderableMessage(message: AnyMap): boolean {
@@ -1077,47 +1098,194 @@ onBeforeUnmount(() => {
   flex: 1;
   overflow-y: auto;
   padding: 16px;
-  background: #fbfcfe;
+  background: #f6f7fb;
   scroll-behavior: smooth;
 }
-.msg { margin-bottom: 16px; }
-.msg-role { font-size: 11px; color: #94a3b8; margin-bottom: 5px; }
-.msg-model { margin-left: 6px; color: #cbd5e1; }
-.msg-body { max-width: 860px; }
-.msg.is-user .msg-body { margin-left: auto; }
-.msg-text {
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 13px;
-  line-height: 1.65;
-  color: #1f2937;
-  background: #fff;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  padding: 10px 12px;
+
+.msg { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 16px; }
+.msg.is-user { flex-direction: row-reverse; }
+.msg-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #6366f1, #a855f7);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 18px;
+  box-shadow: 0 4px 10px -4px rgba(99, 102, 241, .7);
 }
-.msg.is-user .msg-text { background: #eef2ff; border-color: #dbe2ff; }
-.msg-text.muted { color: #94a3b8; }
-.reasoning {
-  margin-top: 6px;
-  font-size: 12px;
+.msg-content { min-width: 0; max-width: min(86%, 860px); display: flex; flex-direction: column; }
+.msg.is-user .msg-content { align-items: flex-end; }
+.msg-role {
+  margin: 0 4px 4px;
+  font-size: 10.5px;
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.msg-model { color: #c3cbd8; font-size: 10px; }
+.msg-bubble {
+  max-width: 100%;
+  padding: 10px 13px;
+  background: #fff;
+  border: 1px solid #e9edf5;
+  border-radius: 14px;
+  border-top-left-radius: 4px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+  color: #1f2937;
+}
+.msg.is-user .msg-bubble {
+  background: linear-gradient(135deg, #4f46e5, #6366f1);
+  border: none;
+  color: #fff;
+  border-radius: 14px;
+  border-top-right-radius: 4px;
+  box-shadow: 0 4px 14px -6px rgba(79, 70, 229, .75);
+}
+
+.md-body { font-size: 13.5px; line-height: 1.72; word-break: break-word; }
+.md-body :deep(p) { margin: 0 0 8px; }
+.md-body :deep(p:last-child) { margin-bottom: 0; }
+.md-body :deep(h1), .md-body :deep(h2), .md-body :deep(h3), .md-body :deep(h4) {
+  margin: 12px 0 6px;
+  line-height: 1.4;
+  font-weight: 650;
+  color: #111827;
+}
+.md-body :deep(h1) { font-size: 17px; }
+.md-body :deep(h2) { font-size: 16px; }
+.md-body :deep(h3) { font-size: 15px; }
+.md-body :deep(h4) { font-size: 14px; }
+.md-body :deep(ul), .md-body :deep(ol) { margin: 6px 0; padding-left: 20px; }
+.md-body :deep(li) { margin: 2px 0; }
+.md-body :deep(li::marker) { color: #818cf8; }
+.md-body :deep(a) { color: #4f46e5; text-decoration: underline; text-underline-offset: 2px; }
+.md-body :deep(strong) { font-weight: 650; }
+.md-body :deep(hr) { border: none; border-top: 1px solid #e9edf5; margin: 12px 0; }
+.md-body :deep(blockquote) {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-left: 3px solid #c7d2fe;
+  background: #f8fafc;
+  border-radius: 0 8px 8px 0;
   color: #64748b;
 }
-.reasoning summary { cursor: pointer; color: #94a3b8; }
-.reasoning pre {
-  white-space: pre-wrap;
-  word-break: break-word;
-  margin-top: 6px;
-  background: #f8fafc;
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 11.5px;
+.md-body :deep(code) {
+  font-family: 'SFMono-Regular', 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
+  background: #eef2ff;
+  color: #4338ca;
+  padding: 1px 5px;
+  border-radius: 5px;
 }
-.tool-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
-.tool-status { font-size: 11px; color: #94a3b8; }
+.md-body :deep(pre) {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #0f172a;
+  color: #e2e8f0;
+  overflow-x: auto;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.md-body :deep(pre code) { background: transparent; color: inherit; padding: 0; font-size: 12px; }
+.md-body :deep(table) { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12px; }
+.md-body :deep(th), .md-body :deep(td) { border: 1px solid #e5e7eb; padding: 5px 8px; text-align: left; }
+.md-body :deep(th) { background: #f8fafc; font-weight: 600; }
+.md-body :deep(img) { max-width: 100%; border-radius: 8px; }
+
+.msg.is-user .md-body { color: #fff; }
+.msg.is-user .md-body :deep(a) { color: #fff; }
+.msg.is-user .md-body :deep(code) { background: rgba(255, 255, 255, .18); color: #fff; }
+.msg.is-user .md-body :deep(pre) { background: rgba(15, 23, 42, .5); color: #e2e8f0; }
+.msg.is-user .md-body :deep(blockquote) { border-left-color: rgba(255, 255, 255, .55); background: rgba(255, 255, 255, .1); color: #eef2ff; }
+.msg.is-user .md-body :deep(th), .msg.is-user .md-body :deep(td) { border-color: rgba(255, 255, 255, .25); }
+.msg.is-user .md-body :deep(th) { background: rgba(255, 255, 255, .1); }
+.msg.is-user .md-body :deep(h1), .msg.is-user .md-body :deep(h2),
+.msg.is-user .md-body :deep(h3), .msg.is-user .md-body :deep(h4) { color: #fff; }
+
+.reasoning {
+  margin: 2px 0 9px;
+  border: 1px solid #e8ebf3;
+  border-radius: 10px;
+  background: #fbfcff;
+  overflow: hidden;
+}
+.reasoning summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 7px 10px;
+  font-size: 11px;
+  color: #64748b;
+}
+.reasoning summary::-webkit-details-marker { display: none; }
+.reasoning summary::before { content: '▸ '; color: #a5b4fc; }
+.reasoning[open] summary::before { content: '▾ '; }
+.reasoning-body {
+  max-height: 260px;
+  overflow: auto;
+  padding: 0 10px 9px;
+  font-size: 11.5px;
+  color: #64748b;
+  border-top: 1px dashed #eef1f8;
+}
+.reasoning-body :deep(p) { margin: 0 0 6px; }
+.reasoning-body :deep(pre) { background: #f1f5f9; color: #475569; }
+
+.tool-call {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 4px 6px 2px 0;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #f7f8fc;
+  border: 1px solid #e9edf5;
+  font-size: 11.5px;
+  color: #475569;
+}
+.tool-call.running { border-color: #c7d2fe; background: #eef2ff; }
+.tool-call.error, .tool-call.failed { border-color: #fecaca; background: #fef2f2; }
+.tool-icon { font-size: 11px; }
+.tool-name {
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+.tool-status { font-size: 10px; color: #94a3b8; }
+.tool-call.running .tool-status { color: #4f46e5; }
+.tool-call.error .tool-status, .tool-call.failed .tool-status { color: #dc2626; }
+.link-btn {
+  border: none;
+  background: transparent;
+  color: #6366f1;
+  font-size: 10.5px;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
 .typing { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #64748b; padding: 4px 2px 12px; }
-.typing-dot { width: 7px; height: 7px; border-radius: 50%; background: #6366f1; animation: pulse 1s ease-in-out infinite; }
-@keyframes pulse { 0%, 100% { opacity: .3; transform: scale(.85); } 50% { opacity: 1; transform: scale(1); } }
+.typing-dots { display: inline-flex; gap: 3px; }
+.typing-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #6366f1;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.typing-dots i:nth-child(2) { animation-delay: .18s; }
+.typing-dots i:nth-child(3) { animation-delay: .36s; }
+@keyframes pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
 
 .interaction-card {
   margin: 0 16px 10px;
@@ -1147,8 +1315,28 @@ onBeforeUnmount(() => {
 .required { color: #ef4444; }
 
 .composer { border-top: 1px solid var(--color-border); padding: 12px 16px; background: #fff; }
-.composer-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
-.hint { font-size: 11px; color: #94a3b8; }
+.composer-box { position: relative; }
+.composer-box :deep(.el-textarea__inner) { padding-right: 52px; }
+.send-fab {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: #4f46e5;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px -4px rgba(79, 70, 229, .8);
+  transition: background .15s, opacity .15s;
+}
+.send-fab:hover { background: #4338ca; }
+.send-fab:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
+.composer-hint { margin-top: 6px; font-size: 11px; color: #94a3b8; }
 
 .create-form { display: flex; flex-direction: column; gap: 8px; }
 .create-form label { font-size: 12px; color: #64748b; margin-top: 6px; }
@@ -1321,12 +1509,93 @@ onBeforeUnmount(() => {
   }
   .vibe-page.mobile .head-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
   .vibe-page.mobile .copy-btn { margin-left: 0; }
-  .vibe-page.mobile .messages { padding: 10px; }
-  .vibe-page.mobile .msg-body { max-width: 100%; }
-  .vibe-page.mobile .msg-text { font-size: 13.5px; }
-  .vibe-page.mobile .interaction-card { margin: 0 10px 8px; }
-  .vibe-page.mobile .composer { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
-  .vibe-page.mobile :deep(.el-textarea__inner) { font-size: 16px; }
+  .vibe-page.mobile {
+    background: #f6f7fb;
+  }
+  .vibe-page.mobile .mobile-topbar {
+    margin: 0 -10px 8px;
+    padding: calc(6px + env(safe-area-inset-top)) 12px 10px;
+    background: rgba(246, 247, 251, .94);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid rgba(226, 232, 240, .75);
+  }
+  .vibe-page.mobile .vibe-side {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+  }
+  .vibe-page.mobile .side-head { padding: 2px 2px 8px; }
+  .vibe-page.mobile .side-search :deep(.el-input__wrapper) {
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+    padding: 2px 12px;
+  }
+  .vibe-page.mobile .session-item {
+    background: #fff;
+    border: 1px solid #edf0f6;
+    border-radius: 14px;
+    margin-bottom: 8px;
+    padding: 11px 12px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+  }
+  .vibe-page.mobile .session-item.active {
+    background: #eef2ff;
+    border-color: #c7d2fe;
+    box-shadow: 0 4px 14px -10px rgba(79, 70, 229, .55);
+  }
+  .vibe-page.mobile .session-title { font-size: 13.5px; }
+  .vibe-page.mobile .session-project { font-size: 10.5px; }
+  .vibe-page.mobile .vibe-main { border-radius: 16px; background: #fff; }
+  .vibe-page.mobile .messages {
+    padding: 10px 10px 6px;
+    background: #f6f7fb;
+  }
+  .vibe-page.mobile .msg { gap: 6px; margin-bottom: 13px; }
+  .vibe-page.mobile .msg-avatar {
+    width: 24px;
+    height: 24px;
+    margin-top: 16px;
+    font-size: 9px;
+  }
+  .vibe-page.mobile .msg-content { max-width: calc(100% - 30px); }
+  .vibe-page.mobile .msg.is-user .msg-content { max-width: 86%; }
+  .vibe-page.mobile .msg-bubble {
+    padding: 9px 11px;
+    border-radius: 13px;
+  }
+  .vibe-page.mobile .md-body { font-size: 14px; line-height: 1.7; }
+  .vibe-page.mobile .md-body :deep(pre) { font-size: 11.5px; padding: 9px 10px; }
+  .vibe-page.mobile .md-body :deep(code) { font-size: 11.5px; }
+  .vibe-page.mobile .md-body :deep(ul), .vibe-page.mobile .md-body :deep(ol) { padding-left: 18px; }
+  .vibe-page.mobile .reasoning-body { max-height: 200px; }
+  .vibe-page.mobile .tool-name { max-width: 170px; }
+  .vibe-page.mobile .interaction-card {
+    margin: 0 10px 8px;
+    border-radius: 13px;
+    box-shadow: 0 8px 24px -18px rgba(15, 23, 42, .45);
+  }
+  .vibe-page.mobile .composer {
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    background: #fff;
+    border-top: 1px solid #eef1f7;
+  }
+  .vibe-page.mobile .composer-box :deep(.el-textarea__inner) {
+    background: #f1f3f9;
+    border: none;
+    border-radius: 22px;
+    box-shadow: none;
+    padding: 10px 50px 10px 14px;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .vibe-page.mobile .send-fab {
+    width: 36px;
+    height: 36px;
+    right: 7px;
+    bottom: 7px;
+    background: linear-gradient(135deg, #4f46e5, #6366f1);
+  }
   .vibe-page.mobile .side-search :deep(.el-input__inner) { font-size: 16px; }
   .vibe-page.mobile .session-item { padding: 11px 10px; }
   .vibe-page.mobile .jump-btn { bottom: 10px; right: 12px; }

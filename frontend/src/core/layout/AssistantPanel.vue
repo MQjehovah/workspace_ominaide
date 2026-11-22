@@ -1,5 +1,5 @@
 <template>
-  <div class="assistant-root" :class="{ 'panel-open': open }">
+  <div class="assistant-root" :class="{ 'panel-open': open, 'flip-panel': flipPanel }" :style="isDesktop ? fabStyle : undefined">
     <div v-if="open" class="assistant-panel">
       <div class="assistant-header">
         <div class="assistant-head-left">
@@ -64,20 +64,38 @@
       </div>
       <div class="assistant-input-row">
         <el-button class="ref-btn" text :icon="Link" title="引用对象" @click="pickerVisible = true" />
-        <el-input
-          v-model="input"
-          type="textarea"
-          :autosize="{ minRows: 1, maxRows: 4 }"
-          resize="none"
-          placeholder="输入指令，Enter 发送，Shift+Enter 换行"
-          :disabled="loading"
-          @keydown="onInputKeydown"
-        />
-        <el-button type="primary" class="send-btn" :loading="loading" :icon="Promotion" @click="send" />
+        <div class="assistant-input-wrap">
+          <el-input
+            v-model="input"
+            type="textarea"
+            :autosize="{ minRows: 1, maxRows: 4 }"
+            resize="none"
+            placeholder="输入指令，Enter 发送，Shift+Enter 换行"
+            :disabled="loading"
+            @keydown="onInputKeydown"
+          />
+          <button
+            type="button"
+            class="assistant-send-btn"
+            :disabled="loading || !input.trim()"
+            aria-label="发送"
+            @click="send"
+          >
+            <el-icon v-if="!loading"><Promotion /></el-icon>
+            <el-icon v-else class="is-loading"><Loading /></el-icon>
+          </button>
+        </div>
       </div>
     </div>
     <ObjectPicker v-model="pickerVisible" @select="addContextRef" />
-    <button v-show="!open" class="assistant-fab" @click="open = true">
+    <button
+      v-show="!open"
+      class="assistant-fab"
+      title="点击打开 AI 助理，拖动可移动"
+      :style="isDesktop ? undefined : fabStyle"
+      @pointerdown="onFabPointerDown"
+      @click="onFabClick"
+    >
       <el-icon><ChatDotRound /></el-icon>
       <span v-if="approvals.length" class="approval-badge">{{ approvals.length }}</span>
     </button>
@@ -85,8 +103,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick, onMounted, onUnmounted, watch } from 'vue'
-import { Delete, Close, Promotion, ChatDotRound, Link } from '@element-plus/icons-vue'
+import { computed, ref, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { Delete, Close, Loading, Promotion, ChatDotRound, Link } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { apiUrl } from '@/api/base'
 import ObjectPicker from '@/components/ObjectPicker.vue'
@@ -103,6 +121,97 @@ const currentBotId = ref<number | null>(null)
 const BOT_KEY = 'assistant_bot_id'
 const approvals = ref<{ id: number; tool_name: string; reason?: string; run_id?: number }[]>([])
 let approvalTimer: ReturnType<typeof setInterval> | null = null
+
+// Draggable FAB position (offset from the default bottom-right corner).
+const FAB_SIZE = 54
+const offsetX = ref(0)
+const offsetY = ref(0)
+const viewportW = ref(window.innerWidth)
+const viewportH = ref(window.innerHeight)
+let dragStartX = 0
+let dragStartY = 0
+let dragBaseX = 0
+let dragBaseY = 0
+let dragMoved = false
+let lastDragAt = 0
+
+const isDesktop = computed(() => viewportW.value > 768)
+const fabStyle = computed(() => ({
+  transform: `translate(${offsetX.value}px, ${offsetY.value}px)`,
+}))
+const flipPanel = computed(() => {
+  if (viewportW.value <= 768) return false
+  const fabLeft = viewportW.value - 24 - FAB_SIZE + offsetX.value
+  return fabLeft < 420
+})
+
+function clampOffset(): void {
+  const chrome = window.innerWidth <= 768 ? 14 : 24
+  const minDx = 8 - (window.innerWidth - chrome - FAB_SIZE)
+  const maxDx = chrome - 8
+  const minDy = 8 - (window.innerHeight - chrome - FAB_SIZE)
+  const maxDy = chrome - 8
+  offsetX.value = Math.min(maxDx, Math.max(minDx, offsetX.value))
+  offsetY.value = Math.min(maxDy, Math.max(minDy, offsetY.value))
+}
+
+function saveOffset(): void {
+  try {
+    localStorage.setItem('assistant_fab_offset', JSON.stringify({ x: offsetX.value, y: offsetY.value }))
+  } catch { /* ignore */ }
+}
+
+function loadOffset(): void {
+  try {
+    const raw = localStorage.getItem('assistant_fab_offset')
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      offsetX.value = Number(parsed?.x) || 0
+      offsetY.value = Number(parsed?.y) || 0
+    }
+  } catch { /* ignore */ }
+  clampOffset()
+}
+
+function onFabPointerDown(event: PointerEvent): void {
+  if (event.button !== 0 && event.pointerType === 'mouse') return
+  dragStartX = event.clientX
+  dragStartY = event.clientY
+  dragBaseX = offsetX.value
+  dragBaseY = offsetY.value
+  dragMoved = false
+  window.addEventListener('pointermove', onFabPointerMove)
+  window.addEventListener('pointerup', onFabPointerUp)
+}
+
+function onFabPointerMove(event: PointerEvent): void {
+  const dx = event.clientX - dragStartX
+  const dy = event.clientY - dragStartY
+  if (Math.abs(dx) + Math.abs(dy) > 4) dragMoved = true
+  offsetX.value = dragBaseX + dx
+  offsetY.value = dragBaseY + dy
+  clampOffset()
+}
+
+function onFabPointerUp(): void {
+  window.removeEventListener('pointermove', onFabPointerMove)
+  window.removeEventListener('pointerup', onFabPointerUp)
+  if (dragMoved) {
+    lastDragAt = Date.now()
+    saveOffset()
+  }
+}
+
+function onFabClick(): void {
+  if (Date.now() - lastDragAt < 400) return
+  open.value = true
+}
+
+function onViewportResize(): void {
+  viewportW.value = window.innerWidth
+  viewportH.value = window.innerHeight
+  clampOffset()
+}
 
 
 function addContextRef(item: any) {
@@ -226,6 +335,10 @@ watch(currentBotId, (val, old) => {
 })
 
 onMounted(() => {
+  loadOffset()
+  viewportW.value = window.innerWidth
+  viewportH.value = window.innerHeight
+  window.addEventListener('resize', onViewportResize)
   loadBots()
   loadApprovals()
   approvalTimer = setInterval(loadApprovals, 10000)
@@ -234,6 +347,9 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('pointermove', onFabPointerMove)
+  window.removeEventListener('pointerup', onFabPointerUp)
+  window.removeEventListener('resize', onViewportResize)
   if (approvalTimer) clearInterval(approvalTimer)
   window.removeEventListener('omniaide:approval', loadApprovals)
   window.removeEventListener('omniaide:chat-reply', onChatReply)
@@ -344,20 +460,23 @@ function scrollBottom() {
 </script>
 
 <style scoped>
-.assistant-root { position: fixed; right: 24px; bottom: 24px; z-index: 2000; }
+.assistant-root { position: fixed; right: 24px; bottom: 24px; z-index: 2000; transition: none; }
 .assistant-fab {
-  width: 54px; height: 54px; border-radius: 50%; border: none; cursor: pointer;
+  width: 54px; height: 54px; border-radius: 50%; border: none; cursor: grab;
+  touch-action: none; user-select: none; -webkit-user-select: none;
   background: linear-gradient(135deg, #6366f1, #a855f7); color: #fff; font-size: 22px;
   display: flex; align-items: center; justify-content: center;
   box-shadow: 0 6px 20px rgba(99,102,241,0.4); transition: transform .15s, box-shadow .15s;
 }
 .assistant-fab:hover { transform: scale(1.06); box-shadow: 0 8px 26px rgba(99,102,241,.5); }
+.assistant-fab:active { cursor: grabbing; }
 .approval-badge {
   position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px;
   padding: 0 5px; border-radius: 9px; background: #f56c6c; color: #fff;
   font-size: 11px; line-height: 18px; text-align: center; font-weight: 600;
   box-shadow: 0 2px 6px rgba(245,108,108,.5);
 }
+.assistant-root.flip-panel .assistant-panel { right: auto; left: 0; }
 .assistant-panel {
   position: absolute; right: 0; bottom: 68px; width: 400px; height: 560px;
   background: #fff; border-radius: 16px; border: 1px solid #e6e8ef;
@@ -442,6 +561,17 @@ function scrollBottom() {
   display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px 12px;
   border-top: 1px solid #eef0f5; background: #fff; flex-shrink: 0;
 }
+.assistant-input-wrap { position: relative; flex: 1; min-width: 0; }
+.assistant-input-wrap :deep(.el-textarea__inner) { padding-right: 46px; }
+.assistant-send-btn {
+  position: absolute; right: 6px; bottom: 6px;
+  width: 30px; height: 30px; border: none; border-radius: 50%;
+  background: #6366f1; color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: background .15s, opacity .15s;
+}
+.assistant-send-btn:hover { background: #4f46e5; }
+.assistant-send-btn:disabled { opacity: .4; cursor: not-allowed; }
 .assistant-context { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px 0; background: #fff; }
 .assistant-context-chip {
   display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
@@ -462,7 +592,6 @@ function scrollBottom() {
 .assistant-input-row :deep(.el-textarea__inner:focus) {
   border-color: #a5b4fc; box-shadow: 0 0 0 3px rgba(99,102,241,.12);
 }
-.send-btn { width: 42px; height: 40px; border-radius: 11px; flex-shrink: 0; }
 @media (max-width: 768px) {
   .assistant-root { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); }
   .assistant-panel {
@@ -491,9 +620,9 @@ function scrollBottom() {
     gap: 6px;
   }
   .assistant-input-row :deep(.el-textarea__inner) {
-    font-size: 16px; padding: 9px 11px; min-height: 40px !important;
+    font-size: 16px; padding: 9px 44px 9px 11px; min-height: 40px !important;
   }
-  .send-btn { width: 44px; height: 42px; }
+  .assistant-send-btn { width: 34px; height: 34px; right: 5px; bottom: 5px; }
   .approval-bar { padding: 7px 10px; }
 }
 </style>
