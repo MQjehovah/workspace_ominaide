@@ -1,11 +1,22 @@
 <template>
-  <div class="page-wrapper vibe-page">
-    <div class="page-header">
-      <div>
-        <h2>VibeCoding</h2>
-        <div class="sub">
-          连接桌面端的 OpenCode，查看会话、实时输出并继续对话。
-          <span v-if="selectedMachineName"> · {{ selectedMachineName }}</span>
+  <div class="page-wrapper vibe-page" :class="{ mobile: isMobile }">
+    <div class="page-header vibe-header">
+      <div class="header-left">
+        <el-button
+          v-if="isMobile && selected"
+          text
+          :icon="ArrowLeft"
+          class="back-btn"
+          @click="backToList"
+        >
+          会话
+        </el-button>
+        <div>
+          <h2>VibeCoding</h2>
+          <div class="sub" v-if="!isMobile">
+            连接桌面端的 OpenCode，查看会话、实时输出并继续对话。
+            <span v-if="selectedMachineName"> · {{ selectedMachineName }}</span>
+          </div>
         </div>
       </div>
       <div class="header-actions">
@@ -13,7 +24,7 @@
           v-model="selectedMachine"
           clearable
           placeholder="全部设备"
-          style="width: 180px"
+          :style="isMobile ? 'flex:1;width:auto' : 'width:180px'"
           @change="onMachineChange"
         >
           <el-option
@@ -44,11 +55,20 @@
       class="vibe-alert"
     />
 
-    <div class="vibe-layout">
-      <aside class="vibe-side">
+    <div class="vibe-layout" :class="{ mobile: isMobile }">
+      <aside v-if="!isMobile || !selected" class="vibe-side">
         <div class="side-head">
           <span>会话</span>
           <span class="side-count">{{ filteredSessions.length }}</span>
+        </div>
+        <div class="side-search">
+          <el-input
+            v-model="searchText"
+            placeholder="搜索会话 / 项目"
+            :prefix-icon="Search"
+            clearable
+            size="small"
+          />
         </div>
         <div v-if="loadingSessions && !sessions.length" class="side-empty">
           <el-icon class="is-loading"><Loading /></el-icon> 正在读取…
@@ -67,15 +87,18 @@
             <span class="dot" :class="{ running: item.running }"></span>
             {{ item.title || '未命名会话' }}
           </div>
+          <div class="session-project ellipsis" v-if="item.project">{{ item.project }}</div>
           <div class="session-meta">
             <span class="ellipsis">{{ item.machine_name || item.machine_id }}</span>
+            <span v-if="item.agent" class="agent-badge">{{ item.agent }}</span>
             <span v-if="item.running" class="running-tag">运行中</span>
+            <span v-else-if="item.updated" class="updated">{{ formatTime(item.updated) }}</span>
             <span v-else-if="item.machine_online === false" class="offline-tag">离线</span>
           </div>
         </div>
       </aside>
 
-      <main class="vibe-main">
+      <main v-if="!isMobile || selected" class="vibe-main">
         <div v-if="!selected" class="main-empty">
           <el-icon><VideoCamera /></el-icon>
           <div>选择左侧会话，或新建一个 OpenCode 会话</div>
@@ -86,8 +109,19 @@
             <div class="head-info">
               <div class="head-title">{{ selected.title || '未命名会话' }}</div>
               <div class="head-sub">
-                {{ selected.project || '未知目录' }} · {{ selected.machine_name || selected.machine_id }}
+                <span class="head-project">{{ selected.project || '未知目录' }}</span>
+                <span> · {{ selected.machine_name || selected.machine_id }}</span>
                 <template v-if="selected.agent"> · {{ selected.agent }}</template>
+                <el-button
+                  v-if="selected.project"
+                  text
+                  size="small"
+                  :icon="CopyDocument"
+                  class="copy-btn"
+                  @click="copyProject"
+                >
+                  复制目录
+                </el-button>
               </div>
             </div>
             <div class="head-actions">
@@ -101,11 +135,12 @@
             </div>
           </div>
 
-          <div
-            ref="messagesEl"
-            class="messages"
-            @scroll="onMessagesScroll"
-          >
+          <div class="messages-wrap">
+            <div
+              ref="messagesEl"
+              class="messages"
+              @scroll="onMessagesScroll"
+            >
             <div v-if="loadingDetail && !messages.length" class="main-empty">
               <el-icon class="is-loading"><Loading /></el-icon> 读取历史…
             </div>
@@ -149,10 +184,14 @@
                 </div>
               </div>
             </div>
-            <div v-if="running" class="typing">
-              <span class="typing-dot"></span>
-              OpenCode 正在执行
+              <div v-if="running" class="typing">
+                <span class="typing-dot"></span>
+                OpenCode 正在执行
+              </div>
             </div>
+            <button v-if="showJump" class="jump-btn" @click="scrollToBottom">
+              ↓ 最新
+            </button>
           </div>
 
           <div v-if="permission" class="interaction-card permission-card">
@@ -219,7 +258,7 @@
             <el-input
               v-model="prompt"
               type="textarea"
-              :rows="3"
+              :rows="isMobile ? 2 : 3"
               resize="none"
               placeholder="继续对话，例如：帮我修复这个报错…"
               @keydown.ctrl.enter.prevent="sendPrompt"
@@ -241,7 +280,7 @@
       </main>
     </div>
 
-    <el-dialog v-model="createOpen" title="新建 OpenCode 会话" width="520px">
+    <el-dialog v-model="createOpen" title="新建 OpenCode 会话" :width="isMobile ? '92%' : '520px'">
       <div class="create-form">
         <label>项目目录</label>
         <el-select
@@ -275,7 +314,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CircleClose, Delete, Loading, Plus, Refresh, VideoCamera } from '@element-plus/icons-vue'
+import { ArrowLeft, CircleClose, CopyDocument, Delete, Loading, Plus, Refresh, Search, VideoCamera } from '@element-plus/icons-vue'
 import client from '@/api/client'
 
 type AnyMap = Record<string, any>
@@ -299,6 +338,10 @@ const formValues = ref<Record<string, any>>({})
 const replyingForm = ref(false)
 const messagesEl = ref<HTMLElement | null>(null)
 const stickToBottom = ref(true)
+const showJump = ref(false)
+const isMobile = ref(false)
+const searchText = ref('')
+let mediaQuery: MediaQueryList | null = null
 
 const createOpen = ref(false)
 const creating = ref(false)
@@ -316,14 +359,57 @@ let watchedSession = ''
 let disposed = false
 
 const filteredSessions = computed(() => {
-  if (!selectedMachine.value) return sessions.value
-  return sessions.value.filter(item => item.machine_id === selectedMachine.value)
+  const query = searchText.value.trim().toLowerCase()
+  let list = sessions.value
+  if (selectedMachine.value) {
+    list = list.filter(item => item.machine_id === selectedMachine.value)
+  }
+  if (query) {
+    list = list.filter(item =>
+      `${item.title || ''} ${item.project || ''} ${item.machine_name || ''}`
+        .toLowerCase()
+        .includes(query),
+    )
+  }
+  return list
 })
 
 const selectedMachineName = computed(() => {
   const machine = machines.value.find(m => m.machine_id === selectedMachine.value)
   return machine?.name || selectedMachine.value || ''
 })
+
+function formatTime(value: number): string {
+  if (!value) return ''
+  const date = new Date(value)
+  const now = Date.now()
+  const diff = now - date.getTime()
+  if (diff < 60_000) return '刚刚'
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
+  return `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+function backToList(): void {
+  unwatch()
+  selected.value = null
+  detail.value = null
+  messages.value = []
+  permission.value = null
+  form.value = null
+  running.value = false
+  clearInterval(detailTimer)
+}
+
+async function copyProject(): Promise<void> {
+  if (!selected.value?.project) return
+  try {
+    await navigator.clipboard.writeText(selected.value.project)
+    ElMessage.success('目录已复制')
+  } catch {
+    ElMessage.warning('复制失败')
+  }
+}
 
 function keyOf(item: AnyMap): string {
   return `${item.machine_id || ''}|${item.session_id || item.id || ''}`
@@ -664,6 +750,7 @@ function scrollToBottom(): void {
     const el = messagesEl.value
     if (!el) return
     el.scrollTop = el.scrollHeight
+    showJump.value = false
   })
 }
 
@@ -671,6 +758,7 @@ function onMessagesScroll(): void {
   const el = messagesEl.value
   if (!el) return
   stickToBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  showJump.value = !stickToBottom.value
 }
 
 function connectSocket(): void {
@@ -759,6 +847,9 @@ function onSocketMessage(msg: AnyMap): void {
 }
 
 onMounted(async () => {
+  mediaQuery = window.matchMedia('(max-width: 900px)')
+  isMobile.value = mediaQuery.matches
+  mediaQuery.addEventListener('change', onMediaChange)
   await loadMachines()
   await loadSessions()
   connectSocket()
@@ -767,8 +858,13 @@ onMounted(async () => {
   }, 5000)
 })
 
+function onMediaChange(event: MediaQueryListEvent): void {
+  isMobile.value = event.matches
+}
+
 onBeforeUnmount(() => {
   disposed = true
+  mediaQuery?.removeEventListener('change', onMediaChange)
   clearInterval(sessionsTimer)
   clearInterval(detailTimer)
   clearTimeout(detailDebounce)
@@ -961,9 +1057,110 @@ onBeforeUnmount(() => {
 .create-form { display: flex; flex-direction: column; gap: 8px; }
 .create-form label { font-size: 12px; color: #64748b; margin-top: 6px; }
 
+/* --- polish --- */
+.header-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.back-btn { margin-left: -6px; }
+.header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.side-search { padding: 0 2px 8px; }
+.session-project {
+  margin-top: 3px;
+  font-size: 10.5px;
+  color: #aab4c5;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-badge {
+  font-size: 9.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+}
+.updated { margin-left: auto; font-size: 10px; color: #b6c0cf; white-space: nowrap; }
+.copy-btn { margin-left: 4px; font-size: 11px; }
+.head-project { font-weight: 500; color: #64748b; }
+
+.messages-wrap { flex: 1; min-height: 0; position: relative; display: flex; }
+.messages {
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.jump-btn {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  border: none;
+  border-radius: 999px;
+  background: #4f46e5;
+  color: #fff;
+  font-size: 11.5px;
+  padding: 6px 12px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px -8px rgba(79, 70, 229, .85);
+  z-index: 2;
+}
+.jump-btn:hover { background: #4338ca; }
+
 @media (max-width: 900px) {
-  .vibe-layout { grid-template-columns: 1fr; height: auto; }
-  .vibe-side { max-height: 260px; }
-  .vibe-main { min-height: 520px; }
+  .vibe-page.mobile {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    max-width: none;
+    padding: 10px 10px 0;
+    overflow: hidden;
+  }
+  .vibe-page.mobile .vibe-header {
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .vibe-page.mobile .vibe-header h2 { font-size: 19px; }
+  .vibe-page.mobile .header-actions { width: 100%; justify-content: stretch; }
+  .vibe-page.mobile .header-actions .el-button { flex: 0 0 auto; }
+  .vibe-page.mobile .vibe-layout {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    display: flex;
+    gap: 0;
+  }
+  .vibe-page.mobile .vibe-side {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border-radius: 14px;
+  }
+  .vibe-page.mobile .vibe-main {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    border-radius: 14px;
+  }
+  .vibe-page.mobile .session-head {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+  .vibe-page.mobile .head-actions {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .vibe-page.mobile .head-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+  .vibe-page.mobile .copy-btn { margin-left: 0; }
+  .vibe-page.mobile .messages { padding: 10px; }
+  .vibe-page.mobile .msg-body { max-width: 100%; }
+  .vibe-page.mobile .msg-text { font-size: 13.5px; }
+  .vibe-page.mobile .interaction-card { margin: 0 10px 8px; }
+  .vibe-page.mobile .composer { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+  .vibe-page.mobile :deep(.el-textarea__inner) { font-size: 16px; }
+  .vibe-page.mobile .side-search :deep(.el-input__inner) { font-size: 16px; }
+  .vibe-page.mobile .session-item { padding: 11px 10px; }
+  .vibe-page.mobile .jump-btn { bottom: 10px; right: 12px; }
+  .vibe-page.mobile .vibe-alert { margin-bottom: 8px; }
 }
 </style>
