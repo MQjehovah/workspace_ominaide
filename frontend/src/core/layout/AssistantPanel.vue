@@ -66,6 +66,7 @@
         <el-button class="ref-btn" text :icon="Link" title="引用对象" @click="pickerVisible = true" />
         <div class="assistant-input-wrap">
           <el-input
+            ref="inputRef"
             v-model="input"
             type="textarea"
             :autosize="{ minRows: 1, maxRows: 4 }"
@@ -77,9 +78,10 @@
           <button
             type="button"
             class="assistant-send-btn"
-            :disabled="loading || !input.trim()"
+            :disabled="loading"
             aria-label="发送"
-            @click="send"
+            @mousedown.prevent
+            @click="onSendClick"
           >
             <el-icon v-if="!loading"><Promotion /></el-icon>
             <el-icon v-else class="is-loading"><Loading /></el-icon>
@@ -112,6 +114,7 @@ import ObjectPicker from '@/components/ObjectPicker.vue'
 const open = ref(false)
 const loading = ref(false)
 const input = ref('')
+const inputRef = ref<any>(null)
 const pickerVisible = ref(false)
 const contextRefs = ref<any[]>([])
 const messages = ref<{ role: string; content: string }[]>([])
@@ -370,6 +373,14 @@ function onInputKeydown(event: KeyboardEvent) {
   send()
 }
 
+function onSendClick(): void {
+  if (!input.value.trim()) {
+    inputRef.value?.focus?.()
+    return
+  }
+  send()
+}
+
 async function send() {
   const text = input.value.trim()
   if (!text || loading.value) return
@@ -593,7 +604,7 @@ function scrollBottom() {
   border-color: #a5b4fc; box-shadow: 0 0 0 3px rgba(99,102,241,.12);
 }
 @media (max-width: 768px) {
-  .assistant-root { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .assistant-root { right: 14px; bottom: calc(88px + env(safe-area-inset-bottom)); }
   .assistant-panel {
     position: fixed; inset: 0; width: 100%; height: 100vh; max-height: 100vh;
     height: 100dvh; max-height: 100dvh;

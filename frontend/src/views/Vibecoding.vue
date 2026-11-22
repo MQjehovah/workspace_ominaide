@@ -38,7 +38,15 @@
           <div class="mt-session-title">{{ selected.title || '未命名会话' }}</div>
           <div class="mt-session-sub">
             <span class="status-dot" :class="{ running, online: connected }"></span>
-            {{ running ? '运行中' : (connected ? '已连接' : '连接中…') }}
+            <span class="mt-status">{{ running ? '运行中' : (connected ? '已连接' : '连接中…') }}</span>
+            <span class="meta-sep">·</span>
+            <span class="mt-agent">{{ selected.agent || 'OpenCode' }}</span>
+            <span class="meta-sep">·</span>
+            <span class="mt-machine">{{ selected.machine_name || selected.machine_id }}</span>
+            <template v-if="selected.project">
+              <span class="meta-sep">·</span>
+              <span class="mt-path">{{ selected.project }}</span>
+            </template>
           </div>
         </div>
         <el-dropdown trigger="click" @command="onMobileAction">
@@ -155,23 +163,23 @@
         </div>
 
         <template v-else>
-          <div v-if="isMobile" class="mobile-session-meta">
-            <span class="ellipsis">{{ selected.project || '未知目录' }}</span>
-            <span v-if="selected.agent" class="agent-badge">{{ selected.agent }}</span>
-            <span class="ellipsis">{{ selected.machine_name || selected.machine_id }}</span>
-          </div>
           <div v-if="!isMobile" class="session-head">
             <div class="head-info">
               <div class="head-title">{{ selected.title || '未命名会话' }}</div>
               <div class="head-sub">
-                <span class="head-project" :title="selected.project || '未知目录'">
-                  {{ selected.project || '未知目录' }}
-                </span>
+                <el-tag v-if="running" type="warning" effect="light" size="small">运行中</el-tag>
+                <el-tag v-else-if="connected" type="success" effect="light" size="small">已连接</el-tag>
+                <el-tag v-else type="info" effect="light" size="small">连接中…</el-tag>
+                <span class="head-agent">{{ selected.agent || 'OpenCode' }}</span>
+                <span class="meta-sep">·</span>
                 <span class="machine-chip">
                   <el-icon><Monitor /></el-icon>
                   <span class="ellipsis">{{ selected.machine_name || selected.machine_id }}</span>
                 </span>
-                <span v-if="selected.agent" class="agent-badge">{{ selected.agent }}</span>
+                <span class="meta-sep">·</span>
+                <span class="head-project" :title="selected.project || '未知目录'">
+                  {{ selected.project || '未知目录' }}
+                </span>
                 <el-button
                   v-if="selected.project"
                   text
@@ -185,9 +193,6 @@
               </div>
             </div>
             <div class="head-actions">
-              <el-tag v-if="running" type="warning" effect="light">运行中</el-tag>
-              <el-tag v-else-if="connected" type="success" effect="light">已连接</el-tag>
-              <el-tag v-else type="info" effect="light">连接中…</el-tag>
               <el-button v-if="running" type="danger" plain :icon="CircleClose" @click="stopSession">
                 停止
               </el-button>
@@ -326,6 +331,7 @@
           <div class="composer">
             <div class="composer-box">
               <el-input
+                ref="composerRef"
                 v-model="prompt"
                 type="textarea"
                 :rows="isMobile ? 1 : 3"
@@ -334,16 +340,19 @@
                 class="composer-input"
                 placeholder="继续对话，例如：帮我修复这个报错…"
                 @focus="onComposerFocus"
+                @compositionend="syncComposerValue"
                 @keydown.ctrl.enter.prevent="sendPrompt"
                 @keydown.meta.enter.prevent="sendPrompt"
               />
               <button
                 type="button"
                 class="send-fab"
-                :disabled="sending || !prompt.trim() || !selected"
+                :disabled="sending"
+                :class="{ 'is-empty': !prompt.trim() }"
                 :title="sending ? '发送中' : '发送'"
                 aria-label="发送"
-                @click="sendPrompt"
+                @mousedown.prevent
+                @click="onSendClick"
               >
                 <el-icon v-if="!sending"><Promotion /></el-icon>
                 <el-icon v-else class="is-loading"><Loading /></el-icon>
@@ -426,6 +435,7 @@ const form = ref<AnyMap | null>(null)
 const formValues = ref<Record<string, any>>({})
 const replyingForm = ref(false)
 const messagesEl = ref<HTMLElement | null>(null)
+const composerRef = ref<any>(null)
 const stickToBottom = ref(true)
 const showJump = ref(false)
 const isMobile = ref(false)
@@ -671,7 +681,28 @@ function unwatch(): void {
   }
 }
 
+function readComposerValue(): string {
+  const el = composerRef.value?.textarea as HTMLTextAreaElement | undefined
+  return el ? el.value : prompt.value
+}
+
+function syncComposerValue(): void {
+  const value = readComposerValue()
+  if (value !== prompt.value) prompt.value = value
+}
+
+function onSendClick(): void {
+  // IME composition can leave v-model behind until the field blurs; read the DOM first.
+  syncComposerValue()
+  if (!prompt.value.trim()) {
+    composerRef.value?.focus?.()
+    return
+  }
+  sendPrompt()
+}
+
 async function sendPrompt(): Promise<void> {
+  syncComposerValue()
   if (!selected.value || !prompt.value.trim() || sending.value) return
   const machineId = machineIdOf(selected.value)
   const sessionId = sessionIdOf(selected.value)
@@ -1373,6 +1404,7 @@ onBeforeUnmount(() => {
   position: absolute;
   right: 8px;
   bottom: 8px;
+  z-index: 3;
   width: 34px;
   height: 34px;
   border: none;
@@ -1387,6 +1419,8 @@ onBeforeUnmount(() => {
   transition: background .15s, opacity .15s;
 }
 .send-fab:hover { background: #4338ca; }
+.send-fab.is-empty { opacity: .55; }
+.send-fab.is-empty:hover { opacity: .8; }
 .send-fab:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
 .composer-hint { margin-top: 6px; font-size: 11px; color: #94a3b8; }
 
@@ -1416,8 +1450,9 @@ onBeforeUnmount(() => {
 }
 .updated { font-size: 10px; color: #b6c0cf; white-space: nowrap; }
 .copy-btn { margin-left: 4px; font-size: 11px; }
+.head-agent { color: #64748b; font-weight: 500; font-size: 11.5px; }
 .head-project {
-  max-width: 520px;
+  max-width: 420px;
   padding: 2px 8px;
   border-radius: 6px;
   background: #f4f6fb;
@@ -1489,22 +1524,19 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: 10.5px;
   color: #94a3b8;
+  overflow: hidden;
+  white-space: nowrap;
 }
+.mt-status { flex-shrink: 0; }
+.mt-agent { flex-shrink: 0; color: #64748b; font-weight: 500; }
+.mt-machine { flex-shrink: 0; max-width: 84px; overflow: hidden; text-overflow: ellipsis; }
+.mt-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #b0b9c7; }
+.meta-sep { color: #cbd5e1; flex-shrink: 0; }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #cbd5e1; }
 .status-dot.running { background: #f59e0b; }
 .status-dot.online { background: #10b981; }
-.mobile-session-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px 0;
-  font-size: 10.5px;
-  color: #94a3b8;
-  flex: 0 0 auto;
-}
-.mobile-session-meta .ellipsis { min-width: 0; }
 .mobile-fab {
   position: fixed;
   right: 18px;
@@ -1612,7 +1644,6 @@ onBeforeUnmount(() => {
   .vibe-page.mobile .session-project { font-size: 10.5px; }
   .vibe-page.mobile .session-meta { flex-wrap: wrap; row-gap: 5px; }
   .vibe-page.mobile .machine-chip { max-width: 100%; }
-  .vibe-page.mobile .head-project { max-width: 100%; }
   .vibe-page.mobile .vibe-main { border-radius: 16px; background: #fff; }
   .vibe-page.mobile .messages {
     padding: 10px 10px 6px;
