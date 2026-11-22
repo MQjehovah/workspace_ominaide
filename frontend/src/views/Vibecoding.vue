@@ -324,6 +324,7 @@
                 resize="none"
                 class="composer-input"
                 placeholder="继续对话，例如：帮我修复这个报错…"
+                @focus="onComposerFocus"
                 @keydown.ctrl.enter.prevent="sendPrompt"
                 @keydown.meta.enter.prevent="sendPrompt"
               />
@@ -456,7 +457,8 @@ const filteredSessions = computed(() => {
 
 const pageStyle = computed(() => {
   if (!isMobile.value || !viewportHeight.value) return undefined
-  return { height: `${viewportHeight.value}px` }
+  // The page lives below the 60px app header inside .layout-content.
+  return { height: `${Math.max(320, viewportHeight.value - 60)}px` }
 })
 
 const selectedMachineName = computed(() => {
@@ -950,6 +952,7 @@ onMounted(async () => {
   mediaQuery = window.matchMedia('(max-width: 900px)')
   isMobile.value = mediaQuery.matches
   mediaQuery.addEventListener('change', onMediaChange)
+  syncBodyLock()
   updateViewport()
   window.visualViewport?.addEventListener('resize', updateViewport)
   window.addEventListener('resize', updateViewport)
@@ -973,8 +976,21 @@ function updateViewport(): void {
   if (stickToBottom.value) scrollToBottom()
 }
 
+function syncBodyLock(): void {
+  if (isMobile.value) document.body.classList.add('vibe-locked')
+  else document.body.classList.remove('vibe-locked')
+}
+
+function onComposerFocus(): void {
+  setTimeout(() => {
+    if (stickToBottom.value) scrollToBottom()
+    window.scrollTo(0, 0)
+  }, 80)
+}
+
 function onMediaChange(event: MediaQueryListEvent): void {
   isMobile.value = event.matches
+  syncBodyLock()
 }
 
 onBeforeUnmount(() => {
@@ -982,6 +998,7 @@ onBeforeUnmount(() => {
   mediaQuery?.removeEventListener('change', onMediaChange)
   window.visualViewport?.removeEventListener('resize', updateViewport)
   window.removeEventListener('resize', updateViewport)
+  document.body.classList.remove('vibe-locked')
   clearInterval(sessionsTimer)
   clearInterval(detailTimer)
   clearTimeout(detailDebounce)
@@ -994,6 +1011,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .vibe-page { padding-bottom: 18px; }
+:global(body.vibe-locked .layout-content) { overflow: hidden !important; }
 .vibe-alert { margin-bottom: 14px; }
 .machine-state { float: right; color: #94a3b8; font-size: 11px; }
 .machine-state.online { color: #10b981; }
@@ -1463,7 +1481,7 @@ onBeforeUnmount(() => {
   .vibe-page.mobile {
     display: flex;
     flex-direction: column;
-    height: 100dvh;
+    height: calc(100dvh - var(--header-height));
     max-width: none;
     padding: 10px 10px 0;
     overflow: hidden;
