@@ -135,11 +135,15 @@
           </div>
           <div class="session-project ellipsis" v-if="item.project">{{ item.project }}</div>
           <div class="session-meta">
-            <span class="ellipsis">{{ item.machine_name || item.machine_id }}</span>
+            <span class="machine-chip" :title="item.machine_name || item.machine_id">
+              <el-icon><Monitor /></el-icon>
+              <span class="ellipsis">{{ item.machine_name || item.machine_id }}</span>
+            </span>
             <span v-if="item.agent" class="agent-badge">{{ item.agent }}</span>
+            <span class="meta-spacer"></span>
             <span v-if="item.running" class="running-tag">运行中</span>
-            <span v-else-if="item.updated" class="updated">{{ formatTime(item.updated) }}</span>
             <span v-else-if="item.machine_online === false" class="offline-tag">离线</span>
+            <span v-else-if="item.updated" class="updated">{{ formatTime(item.updated) }}</span>
           </div>
         </div>
       </aside>
@@ -160,9 +164,14 @@
             <div class="head-info">
               <div class="head-title">{{ selected.title || '未命名会话' }}</div>
               <div class="head-sub">
-                <span class="head-project">{{ selected.project || '未知目录' }}</span>
-                <span> · {{ selected.machine_name || selected.machine_id }}</span>
-                <template v-if="selected.agent"> · {{ selected.agent }}</template>
+                <span class="head-project" :title="selected.project || '未知目录'">
+                  {{ selected.project || '未知目录' }}
+                </span>
+                <span class="machine-chip">
+                  <el-icon><Monitor /></el-icon>
+                  <span class="ellipsis">{{ selected.machine_name || selected.machine_id }}</span>
+                </span>
+                <span v-if="selected.agent" class="agent-badge">{{ selected.agent }}</span>
                 <el-button
                   v-if="selected.project"
                   text
@@ -390,7 +399,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, CircleClose, CopyDocument, Delete, Loading, MoreFilled, Plus, Promotion, Refresh, Search, VideoCamera } from '@element-plus/icons-vue'
+import { ArrowLeft, CircleClose, CopyDocument, Delete, Loading, Monitor, MoreFilled, Plus, Promotion, Refresh, Search, VideoCamera } from '@element-plus/icons-vue'
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
 import client from '@/api/client'
@@ -1068,15 +1077,31 @@ onBeforeUnmount(() => {
 .dot.running { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, .14); }
 .session-meta {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
-  margin-top: 4px;
-  font-size: 11px;
+  margin-top: 6px;
+  font-size: 10.5px;
   color: #94a3b8;
+  min-width: 0;
 }
-.ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.running-tag { color: #f59e0b; }
-.offline-tag { color: #ef4444; }
+.ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+.machine-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 58%;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f4f6fb;
+  color: #64748b;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.machine-chip .el-icon { font-size: 11px; flex-shrink: 0; }
+.meta-spacer { flex: 1; min-width: 4px; }
+.running-tag { color: #f59e0b; white-space: nowrap; }
+.offline-tag { color: #ef4444; white-space: nowrap; }
 
 .vibe-main {
   background: var(--color-card-bg);
@@ -1109,7 +1134,16 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--color-border);
 }
 .head-title { font-size: 15px; font-weight: 650; color: #111827; }
-.head-sub { margin-top: 4px; font-size: 11.5px; color: #94a3b8; word-break: break-all; }
+.head-sub {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #94a3b8;
+  min-width: 0;
+}
 .head-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
 
 .messages {
@@ -1374,14 +1408,26 @@ onBeforeUnmount(() => {
 }
 .agent-badge {
   font-size: 9.5px;
+  flex-shrink: 0;
   padding: 1px 6px;
   border-radius: 999px;
   background: #f1f5f9;
   color: #64748b;
 }
-.updated { margin-left: auto; font-size: 10px; color: #b6c0cf; white-space: nowrap; }
+.updated { font-size: 10px; color: #b6c0cf; white-space: nowrap; }
 .copy-btn { margin-left: 4px; font-size: 11px; }
-.head-project { font-weight: 500; color: #64748b; }
+.head-project {
+  max-width: 520px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f4f6fb;
+  color: #64748b;
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .messages-wrap { flex: 1; min-height: 0; position: relative; display: flex; }
 .messages {
@@ -1564,6 +1610,9 @@ onBeforeUnmount(() => {
   }
   .vibe-page.mobile .session-title { font-size: 13.5px; }
   .vibe-page.mobile .session-project { font-size: 10.5px; }
+  .vibe-page.mobile .session-meta { flex-wrap: wrap; row-gap: 5px; }
+  .vibe-page.mobile .machine-chip { max-width: 100%; }
+  .vibe-page.mobile .head-project { max-width: 100%; }
   .vibe-page.mobile .vibe-main { border-radius: 16px; background: #fff; }
   .vibe-page.mobile .messages {
     padding: 10px 10px 6px;
