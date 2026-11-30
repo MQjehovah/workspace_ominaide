@@ -1355,6 +1355,7 @@ const SlashCommand = Extension.create({
             const rect = p.clientRect?.()
             if (rect) { slash.anchorLeft = rect.left; slash.anchorTop = rect.top; slash.anchorBottom = rect.bottom }
             positionSlashMenu()
+            resetSlashScroll()
           },
           onUpdate: (p: any) => {
             slash.items = p.items
@@ -1364,11 +1365,20 @@ const SlashCommand = Extension.create({
             const rect = p.clientRect?.()
             if (rect) { slash.anchorLeft = rect.left; slash.anchorTop = rect.top; slash.anchorBottom = rect.bottom }
             positionSlashMenu()
+            resetSlashScroll()
           },
           onKeyDown: (p: any) => {
             if (!slash.open || !slash.items.length) return false
-            if (p.event.key === 'ArrowDown') { slash.index = (slash.index + 1) % slash.items.length; return true }
-            if (p.event.key === 'ArrowUp') { slash.index = (slash.index - 1 + slash.items.length) % slash.items.length; return true }
+            if (p.event.key === 'ArrowDown') {
+              slash.index = (slash.index + 1) % slash.items.length
+              scrollSlashActive()
+              return true
+            }
+            if (p.event.key === 'ArrowUp') {
+              slash.index = (slash.index - 1 + slash.items.length) % slash.items.length
+              scrollSlashActive()
+              return true
+            }
             if (p.event.key === 'Enter') { pick(slash.index); return true }
             if (p.event.key === 'Escape') { slash.open = false; return true }
             return false
