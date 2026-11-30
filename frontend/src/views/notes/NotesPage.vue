@@ -153,7 +153,7 @@
         </el-button>
 
         <template v-if="ragMode === 'ask'">
-          <div v-if="ragAnswer" class="rag-answer">{{ ragAnswer }}</div>
+          <div v-if="ragAnswer" class="rag-answer md-body" v-html="renderMarkdown(ragAnswer)"></div>
           <div v-if="ragSources.length" class="rag-sources">
             <div class="rag-section-title">参考来源</div>
             <div v-for="s in ragSources" :key="s.index" class="rag-source" @click="openSource(s.note_id)">
@@ -234,6 +234,7 @@ import { ChatDotRound, Clock, Delete, Download, FolderAdd, Link, Menu, MoreFille
 import { ElMessage, ElMessageBox } from 'element-plus'
 import client from '@/api/client'
 import { formatBackendDate } from '@/utils/date'
+import { renderMarkdown } from '@/utils/markdown'
 import TipTapEditor from './TipTapEditor.vue'
 import TreeNode from './TreeNode.vue'
 import ObjectCommentsDrawer from '@/components/ObjectCommentsDrawer.vue'
@@ -754,7 +755,47 @@ onUnmounted(() => {
 .notes-empty { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: #fff; border: 1px solid #e5eaf1; border-radius: 14px; }
 .hidden-file { display: none; }
 .rag-panel { display: flex; flex-direction: column; gap: 12px; }
-.rag-answer { white-space: pre-wrap; line-height: 1.75; padding: 14px; background: #f7f9fc; border: 1px solid #edf1f6; border-radius: 10px; }
+.rag-answer {
+  line-height: 1.75;
+  padding: 14px;
+  background: #f7f9fc;
+  border: 1px solid #edf1f6;
+  border-radius: 10px;
+  font-size: 13.5px;
+  color: #303133;
+  word-break: break-word;
+}
+.rag-answer :deep(p) { margin: 0 0 8px; }
+.rag-answer :deep(p:last-child) { margin-bottom: 0; }
+.rag-answer :deep(h1), .rag-answer :deep(h2), .rag-answer :deep(h3), .rag-answer :deep(h4) {
+  margin: 12px 0 6px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.rag-answer :deep(h1) { font-size: 17px; }
+.rag-answer :deep(h2) { font-size: 16px; }
+.rag-answer :deep(h3) { font-size: 15px; }
+.rag-answer :deep(ul), .rag-answer :deep(ol) { margin: 6px 0; padding-left: 20px; }
+.rag-answer :deep(code) {
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  font-size: 12px;
+  background: #eef2ff;
+  color: #4338ca;
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.rag-answer :deep(pre) {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #0f172a;
+  color: #e2e8f0;
+  overflow-x: auto;
+  font-size: 12px;
+}
+.rag-answer :deep(pre code) { background: transparent; color: inherit; padding: 0; }
+.rag-answer :deep(.md-math-block) { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
+.rag-answer :deep(.katex-display) { margin: 6px 0; }
 .rag-section-title { font-size: 13px; font-weight: 600; color: #606266; margin-bottom: 8px; }
 .rag-sources, .rag-results { display: flex; flex-direction: column; gap: 8px; }
 .rag-source, .rag-result { cursor: pointer; border: 1px solid #edf1f6; border-radius: 10px; padding: 10px 12px; transition: border-color .15s, background .15s; }

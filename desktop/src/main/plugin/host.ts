@@ -1137,11 +1137,26 @@ function registerBridgeHandlers(proc: import('./child-process').PluginChildProce
   })
   proc.registerBridgeHandler('channel:status', async () => channelStatus())
 
+  // AI / long-running endpoints: note Q&A and chat can think for well over the
+  // default 15s, so give them a generous budget instead of failing the request.
+  const isLongRunning = (path: unknown): boolean => {
+    const p = String(path || '')
+    return (
+      p.startsWith('/vibecoding/agent') ||
+      p.startsWith('/chat') ||
+      p.startsWith('/runs') ||
+      p.startsWith('/assistant') ||
+      p.startsWith('/plugins/notes/rag/') ||
+      p.startsWith('/plugins/books/rag/')
+    )
+  }
+  const apiTimeout = (path: unknown): number => (isLongRunning(path) ? 180000 : 30000)
+
   proc.registerBridgeHandler('api:get', async ([path]) => {
     const cfg = await getConfig()
     const res = await axios.get(`${cfg.serverUrl || 'https://mqgeek.com/ominaide'}/api${path}`, {
       headers: { Authorization: 'Bearer ' + (cfg.token || '') },
-      timeout: 15000,
+      timeout: apiTimeout(path),
     })
     return res.data
   })
@@ -1149,7 +1164,7 @@ function registerBridgeHandlers(proc: import('./child-process').PluginChildProce
   proc.registerBridgeHandler('api:post', async ([path, body]) => {
     const cfg = await getConfig()
     const base = cfg.serverUrl || 'https://mqgeek.com/ominaide'
-    const timeout = String(path).startsWith('/vibecoding/agent') ? 180000 : 15000
+    const timeout = apiTimeout(path)
     const send = (token: string) => axios.post(`${base}/api${path}`, body, {
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       timeout,
@@ -1179,7 +1194,7 @@ function registerBridgeHandlers(proc: import('./child-process').PluginChildProce
     const cfg = await getConfig()
     const res = await axios.put(`${cfg.serverUrl || 'https://mqgeek.com/ominaide'}/api${path}`, body, {
       headers: { Authorization: 'Bearer ' + (cfg.token || ''), 'Content-Type': 'application/json' },
-      timeout: 15000,
+      timeout: apiTimeout(path),
     })
     return res.data
   })

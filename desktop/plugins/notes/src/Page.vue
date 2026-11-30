@@ -99,7 +99,7 @@
           <button class="save-btn rag-run" :disabled="ragLoading" @click="runRag">
             {{ ragLoading ? '检索中…' : (ragMode === 'ask' ? '基于我的笔记回答' : '搜索笔记') }}
           </button>
-          <div v-if="ragAnswer" class="rag-answer">{{ ragAnswer }}</div>
+          <div v-if="ragAnswer" class="rag-answer md-body" v-html="ragAnswerHtml"></div>
           <div v-for="s in ragSources" :key="'s' + s.index" class="rag-item" @click="openSource(s.note_id)">
             <div class="rag-item-hd"><b>[{{ s.index }}] {{ s.title }}</b><span>{{ Math.round((s.score || 0) * 100) }}%</span></div>
             <div class="rag-snippet">{{ s.snippet }}</div>
@@ -116,10 +116,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import TipTapEditor from './TipTapEditor.vue'
 import TreeNode from './TreeNode.vue'
 import { normalizeStoredContent } from './normalizeNote'
+import { renderMarkdown } from '../../../../frontend/src/utils/markdown'
 
 const tree = ref<any[]>([])
 const currentId = ref<number | null>(null)
@@ -139,6 +140,7 @@ const ragMode = ref<'ask' | 'search'>('ask')
 const ragQuery = ref('')
 const ragLoading = ref(false)
 const ragAnswer = ref('')
+const ragAnswerHtml = computed(() => renderMarkdown(ragAnswer.value))
 const ragSources = ref<any[]>([])
 const ragResults = ref<any[]>([])
 const ragSearched = ref(false)
@@ -551,7 +553,16 @@ onUnmounted(() => {
 .rag-input { width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #e0e0e0; border-radius:8px; font-size:13px; outline:none; resize:vertical; font-family:inherit; }
 .rag-input:focus { border-color:#6366f1; }
 .rag-run { align-self:flex-end; }
-.rag-answer { white-space:pre-wrap; line-height:1.7; font-size:13px; color:#374151; background:#f5f7fa; border-radius:8px; padding:10px 12px; }
+.rag-answer { line-height:1.72; font-size:13px; color:#374151; background:#f5f7fa; border-radius:8px; padding:10px 12px; word-break:break-word; }
+.rag-answer :deep(p) { margin:0 0 8px; }
+.rag-answer :deep(p:last-child) { margin-bottom:0; }
+.rag-answer :deep(h1), .rag-answer :deep(h2), .rag-answer :deep(h3), .rag-answer :deep(h4) { margin:10px 0 6px; font-weight:650; line-height:1.4; }
+.rag-answer :deep(ul), .rag-answer :deep(ol) { margin:6px 0; padding-left:20px; }
+.rag-answer :deep(code) { font-family:'SFMono-Regular', Consolas, monospace; font-size:12px; background:#e8ecf5; color:#4338ca; padding:1px 5px; border-radius:4px; }
+.rag-answer :deep(pre) { margin:8px 0; padding:9px 11px; border-radius:8px; background:#0f172a; color:#e2e8f0; overflow-x:auto; font-size:12px; }
+.rag-answer :deep(pre code) { background:transparent; color:inherit; padding:0; }
+.rag-answer :deep(.md-math-block) { margin:8px 0; overflow-x:auto; overflow-y:hidden; }
+.rag-answer :deep(.katex-display) { margin:6px 0; }
 .rag-item { border:1px solid #e5e7eb; border-radius:8px; padding:10px 12px; cursor:pointer; transition:border-color .15s, background .15s; }
 .rag-item:hover { border-color:#6366f1; background:#f5f3ff; }
 .rag-item-hd { display:flex; justify-content:space-between; gap:8px; font-size:13px; color:#374151; }
