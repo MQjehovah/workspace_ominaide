@@ -314,6 +314,7 @@
     <Teleport to="body">
       <div
         v-if="slash.open && slash.items.length"
+        ref="slashMenuEl"
         class="slash-menu"
         :style="{ top: slash.y + 'px', left: slash.x + 'px' }"
         @mousedown.prevent
@@ -1197,7 +1198,33 @@ interface SlashItem {
 }
 
 const slash = reactive({ open: false, items: [] as SlashItem[], index: 0, x: 0, y: 0, anchorLeft: 0, anchorTop: 0, anchorBottom: 0 })
+const slashMenuEl = ref<HTMLElement | null>(null)
 let slashCommand: ((item: SlashItem) => void) | null = null
+
+/** 键盘上下移动时保证当前项始终在菜单可视区域内。 */
+function scrollSlashActive(): void {
+  nextTick(() => {
+    const menu = slashMenuEl.value
+    if (!menu) return
+    const items = menu.querySelectorAll<HTMLElement>('.slash-item')
+    const el = items[slash.index]
+    if (!el) return
+    const pad = 6
+    const top = el.offsetTop
+    const bottom = top + el.offsetHeight
+    if (top < menu.scrollTop + pad) {
+      menu.scrollTop = Math.max(0, top - pad)
+    } else if (bottom > menu.scrollTop + menu.clientHeight - pad) {
+      menu.scrollTop = bottom - menu.clientHeight + pad
+    }
+  })
+}
+
+function resetSlashScroll(): void {
+  nextTick(() => {
+    if (slashMenuEl.value) slashMenuEl.value.scrollTop = 0
+  })
+}
 
 // ---------------- 浮动菜单定位(触控/窄屏自适应) ----------------
 /** 菜单条目的估算高度(用于上下翻转与高度截断; 实际高度仍由 CSS max-height 限制)。 */
@@ -4595,6 +4622,16 @@ html.dark .editor-content :deep(.find-hit-current) {
   padding: 6px;
   -webkit-overflow-scrolling: touch;
 }
+
+.slash-menu::-webkit-scrollbar { width: 8px; height: 8px; }
+.slash-menu::-webkit-scrollbar-track { background: transparent; }
+.slash-menu::-webkit-scrollbar-thumb {
+  background: #d4dae4;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.slash-menu::-webkit-scrollbar-thumb:hover { background: #b7c0cf; background-clip: content-box; }
 
 .slash-header {
   font-size: 11px;

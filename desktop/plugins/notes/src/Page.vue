@@ -1,5 +1,5 @@
 <template>
-  <div class="notes-page">
+  <div class="notes-page" :style="{ '--notes-sidebar-width': `${sidebarWidth}px` }">
     <div class="sidebar">
       <div class="sidebar-hd">
         <span class="sidebar-title">笔记</span>
@@ -14,21 +14,52 @@
         />
         <button v-if="quickText" class="quick-ai" title="AI 扩写成完整笔记" @click="quickAi">✨</button>
       </div>
-      <div class="notes-list">
-        <TreeNode
-          v-for="node in tree"
-          :key="node.id"
-          :node="node"
-          :current-id="currentId"
-          :depth="0"
-          @select="openNote"
-          @create-child="(id) => createChildNote(id)"
-          @delete="deleteNode"
-          @move="handleMove"
-        />
-        <div v-if="tree.length === 0" style="padding:16px;color:#999;font-size:12px">暂无笔记</div>
+      <div class="notes-scroll">
+        <section v-if="favoriteNotes.length" class="fav-section">
+          <div class="side-section-hd">
+            <span>收藏</span>
+            <span class="side-section-count">{{ favoriteNotes.length }}</span>
+          </div>
+          <div
+            v-for="note in favoriteNotes"
+            :key="'fav-' + note.id"
+            class="fav-item"
+            :class="{ active: note.id === currentId }"
+            @click="openNote(note.id)"
+          >
+            <span class="fav-star">★</span>
+            <span class="fav-title">{{ note.title || '无标题' }}</span>
+            <button class="fav-remove" title="取消收藏" @click.stop="toggleFavorite(note.id)">×</button>
+          </div>
+        </section>
+        <div class="side-section-hd tree-hd">
+          <span>全部笔记</span>
+          <span class="side-section-count">{{ noteCount }}</span>
+        </div>
+        <div class="notes-list">
+          <TreeNode
+            v-for="node in tree"
+            :key="node.id"
+            :node="node"
+            :current-id="currentId"
+            :depth="0"
+            :favorites="favorites"
+            @select="openNote"
+            @create-child="(id) => createChildNote(id)"
+            @delete="deleteNode"
+            @favorite="toggleFavorite"
+            @move="handleMove"
+          />
+          <div v-if="tree.length === 0" class="tree-empty">暂无笔记</div>
+        </div>
       </div>
     </div>
+    <div
+      class="sidebar-resizer"
+      title="拖动调整侧边栏宽度，双击复位"
+      @mousedown.prevent="startSidebarResize"
+      @dblclick="resetSidebarWidth"
+    ></div>
     <div class="editor-area" v-if="currentId">
       <div class="editor-header">
         <input v-model="title" class="title-input" placeholder="无标题" @input="markDirty" />
@@ -132,6 +163,73 @@ const saveStatus = ref('')
 let hideSaveTimer: any = null
 let suppressDirty = false
 const historyOpen = ref(false)
+
+// ---- Sidebar width (draggable) + favorites ----
+const SIDEBAR_WIDTH_KEY = 'notes_sidebar_width'
+const FAVORITES_KEY = 'notes_favorites'
+
+function clampSidebarWidth(width: number): number {
+  return Math.min(520, Math.max(180, Math.round(width) || 240))
+}
+
+const sidebarWidth = ref(clampSidebarWidth(Number(localStorage.getItem(SIDEBAR_WIDTH_KEY)) || 240))
+let resizingSidebar = false
+
+function startSidebarResize(event: MouseEvent): void {
+  if (resizingSidebar) return
+  resizingSidebar = true
+  const startX = event.clientX
+  const startWidth = sidebarWidth.value
+  const onMove = (moveEvent: MouseEvent) => {
+    sidebarWidth.value = clampSidebarWidth(startWidth + moveEvent.clientX - startX)
+  }
+  const onUp = () => {
+    resizingSidebar = false
+    document.removeEventListener('mousemove', onMove)
+    document.removeEventListener('mouseup', onUp)
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+    try { localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth.value)) } catch { /* ignore */ }
+  }
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+  document.addEventListener('mousemove', onMove)
+  document.addEventListener('mouseup', onUp)
+}
+
+function resetSidebarWidth(): void {
+  sidebarWidth.value = 240
+  try { localStorage.setItem(SIDEBAR_WIDTH_KEY, '240') } catch { /* ignore */ }
+}
+
+function readFavorites(): number[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed.map(Number).filter(n => Number.isFinite(n) && n > 0) : []
+  } catch { return [] }
+}
+
+const favorites = ref<number[]>(readFavorites())
+
+function persistFavorites(): void {
+  try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites.value)) } catch { /* ignore */ }
+}
+
+function toggleFavorite(id: number): void {
+  const set = new Set(favorites.value)
+  if (set.has(id)) set.delete(id)
+  else set.add(id)
+  favorites.value = [...set]
+  persistFavorites()
+}
+
+const favoriteNotes = computed(() => {
+  const notes = flattenTree(tree.value).filter((n: any) => !n.is_folder)
+  const byId = new Map<number, any>(notes.map((n: any) => [n.id, n]))
+  return favorites.value.map(id => byId.get(id)).filter(Boolean)
+})
+
+const noteCount = computed(() => flattenTree(tree.value).filter((n: any) => !n.is_folder).length)
 const versions = ref<any[]>([])
 const selectedVersion = ref<any>(null)
 
@@ -294,6 +392,12 @@ async function loadTree() {
   try {
     const res = await window.mqbox?.api.get('/plugins/notes/tree') || []
     tree.value = Array.isArray(res) ? res : []
+    const existing = new Set(flattenTree(tree.value).filter((n: any) => !n.is_folder).map((n: any) => n.id))
+    const pruned = favorites.value.filter(id => existing.has(id))
+    if (pruned.length !== favorites.value.length) {
+      favorites.value = pruned
+      persistFavorites()
+    }
   } catch { tree.value = [] }
 }
 
@@ -513,8 +617,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.notes-page { display:flex; height:100vh; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; }
-.sidebar { width:220px; border-right:1px solid #e8e8e8; display:flex; flex-direction:column; flex-shrink:0; }
+.notes-page { --notes-sidebar-width: 240px; display:flex; height:100vh; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; }
+.sidebar { width:var(--notes-sidebar-width, 240px); min-width:180px; max-width:520px; border-right:1px solid #e8e8e8; display:flex; flex-direction:column; flex-shrink:0; overflow:hidden; }
 .sidebar-hd { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid #e8e8e8; }
 .new-btn { width:28px; height:28px; border-radius:6px; border:1px solid #e0e0e0; background:#fff; cursor:pointer; font-size:14px; display:flex; align-items:center; justify-content:center; }
 .new-btn:hover { background:#f5f5f5; }
@@ -523,7 +627,24 @@ onUnmounted(() => {
 .quick-input:focus { border-color:#6366f1; }
 .quick-ai { flex-shrink:0; width:26px; height:26px; border:none; border-radius:6px; background:linear-gradient(135deg,#6366f1,#a855f7); color:#fff; cursor:pointer; font-size:13px; display:flex; align-items:center; justify-content:center; }
 .quick-ai:hover { filter:brightness(1.1); }
-.notes-list { flex:1; overflow-y:auto; }
+.notes-scroll { flex:1; min-height:0; overflow-y:auto; padding: 4px 0 12px; }
+.notes-list { overflow:visible; }
+.side-section-hd { display:flex; align-items:center; justify-content:space-between; padding:6px 16px 5px; font-size:11px; font-weight:600; color:#8a94a6; letter-spacing:.02em; }
+.side-section-count { color:#b6bfcc; font-weight:500; }
+.tree-hd { margin-top:4px; }
+.fav-section { padding-bottom:2px; }
+.fav-item { display:flex; align-items:center; gap:6px; margin:0 8px; padding:5px 8px; border-radius:6px; font-size:13px; color:#374151; cursor:pointer; }
+.fav-item:hover { background:#f5f7fa; }
+.fav-item.active { background:#e8f1fd; color:#1a73d1; font-weight:500; }
+.fav-star { flex-shrink:0; font-size:11px; color:#f5a623; }
+.fav-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fav-remove { display:none; border:none; background:transparent; color:#9aa4b2; cursor:pointer; font-size:13px; line-height:1; padding:0 2px; }
+.fav-item:hover .fav-remove { display:block; }
+.tree-empty { padding:16px; color:#9aa4b2; font-size:12px; }
+.sidebar-resizer { flex:0 0 5px; width:5px; margin-left:-3px; cursor:col-resize; position:relative; z-index:6; }
+.sidebar-resizer::after { content:''; position:absolute; top:0; bottom:0; left:2px; width:1px; background:transparent; transition:background .12s; }
+.sidebar-resizer:hover::after { background:#9db4d6; }
+
 .editor-area { flex:1; display:flex; flex-direction:column; padding:12px 20px; min-width:0; }
 .editor-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:12px; }
 .editor-host { flex:1; min-height:0; display:flex; flex-direction:column; }
@@ -576,4 +697,18 @@ onUnmounted(() => {
 .rag-snippet { margin-top:6px; font-size:12px; color:#6b7280; line-height:1.6; }
 .rag-empty { text-align:center; color:#9ca3af; font-size:13px; padding:20px; }
 .empty-area { flex:1; display:flex; align-items:center; justify-content:center; color:#ccc; font-size:14px; }
+</style>
+
+<style>
+/* Notes window scrollbars: thin, rounded, no chunky default track. */
+.notes-page ::-webkit-scrollbar { width: 10px; height: 10px; }
+.notes-page ::-webkit-scrollbar-track { background: transparent; }
+.notes-page ::-webkit-scrollbar-thumb {
+  background: #d4dae4;
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+.notes-page ::-webkit-scrollbar-thumb:hover { background: #b7c0cf; background-clip: content-box; }
+.notes-page ::-webkit-scrollbar-corner { background: transparent; }
 </style>

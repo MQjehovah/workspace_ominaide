@@ -19,6 +19,13 @@
       </span>
       <span v-else class="bullet">·</span>
       <span class="item-title">{{ node.title || '无标题' }}</span>
+      <button
+        v-if="!node.is_folder"
+        class="fav-toggle"
+        :class="{ starred: isStarred }"
+        :title="isStarred ? '取消收藏' : '收藏'"
+        @click.stop="$emit('favorite', node.id)"
+      >{{ isStarred ? '★' : '☆' }}</button>
       <div class="item-actions" @click.stop>
         <button v-if="!node.is_folder" class="small-btn" title="新建子笔记" @click="$emit('createChild', node.id)">+</button>
         <button class="small-btn" title="删除" @click="$emit('delete', node.id)">×</button>
@@ -31,9 +38,11 @@
         :node="child"
         :current-id="currentId"
         :depth="depth + 1"
+        :favorites="favorites"
         @select="(id: number) => $emit('select', id)"
         @create-child="(id: number) => $emit('createChild', id)"
         @delete="(id: number) => $emit('delete', id)"
+        @favorite="(id: number) => $emit('favorite', id)"
         @move="(src, tgt, pos) => $emit('move', src, tgt, pos)"
       />
       <div v-if="node.children.length === 0 && node.is_folder" class="empty-hint" :style="{ paddingLeft: 32 + depth * 16 + 'px' }">空文件夹</div>
@@ -48,12 +57,14 @@ const props = defineProps<{
   node: any
   currentId: number | null
   depth: number
+  favorites?: number[]
 }>()
 
 const emit = defineEmits<{
   select: [id: number]
   createChild: [id: number]
   delete: [id: number]
+  favorite: [id: number]
   move: [sourceId: number, targetId: number, position: 'before' | 'after' | 'inside']
 }>()
 
@@ -61,6 +72,7 @@ const expanded = ref(false)
 const isDragging = ref(false)
 const dropPos = ref<'before' | 'after' | 'inside' | null>(null)
 const hasChildren = computed(() => props.node.children?.length > 0 || props.node.is_folder)
+const isStarred = computed(() => (props.favorites || []).includes(props.node.id))
 
 function onDragStart(e: DragEvent) {
   if (!e.dataTransfer) return
@@ -139,6 +151,10 @@ function onDrop(e: DragEvent) {
 .toggle { width:18px; text-align:center; flex-shrink:0; font-size:14px; color:#999; cursor:pointer; }
 .bullet { width:18px; text-align:center; flex-shrink:0; color:#bbb; font-size:14px; }
 .item-title { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fav-toggle { border:none; background:transparent; cursor:pointer; color:#c0c6d0; font-size:12px; padding:0 3px; line-height:1; opacity:0; flex-shrink:0; transition: opacity .12s, color .12s; }
+.tree-item:hover .fav-toggle { opacity:1; }
+.fav-toggle.starred { opacity:1; color:#f5a623; }
+.fav-toggle:hover { color:#f5a623; }
 .item-actions { display:none; gap:2px; flex-shrink:0; }
 .tree-item:hover .item-actions { display:flex; }
 .small-btn { width:18px; height:18px; border:none; background:transparent; cursor:pointer; font-size:14px; color:#999; display:flex; align-items:center; justify-content:center; border-radius:3px; padding:0; line-height:1; }
