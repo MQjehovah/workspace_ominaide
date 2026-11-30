@@ -43,6 +43,10 @@ contextBridge.exposeInMainWorld('mqbox', {
       ipcRenderer.invoke('plugin:reload'),
     onUpdated: (callback: () => void) => {
       pluginListeners.push(callback)
+      return () => {
+        const index = pluginListeners.indexOf(callback)
+        if (index >= 0) pluginListeners.splice(index, 1)
+      }
     },
     onPanelUpdated: (pluginId: string, callback: () => void) => {
       panelListeners.set(pluginId, callback)

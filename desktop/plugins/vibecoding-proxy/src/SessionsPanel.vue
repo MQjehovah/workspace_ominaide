@@ -19,10 +19,6 @@
       >
         <span class="filter-dot"></span> 运行中 {{ runningCount }}
       </button>
-      <span class="hint">
-        {{ scope === 'local' ? '本机会话，离线可用' : '所有设备的会话，需要联网' }}
-      </span>
-
       <div class="toolbar-right">
         <template v-if="scope === 'cloud'">
           <span class="toolbar-label">设备</span>
@@ -1084,12 +1080,11 @@ onUnmounted(stopPolling)
 </script>
 
 <style scoped>
-.sessions-page { display:flex; flex-direction:column; gap:12px; }
+.sessions-page { flex:1; min-height:0; display:flex; flex-direction:column; gap:10px; }
 .sessions-toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .scope-tabs { display:flex; gap:4px; background:#f1f5f9; border-radius:8px; padding:3px; }
 .scope-tab { border:none; background:transparent; color:#64748b; border-radius:6px; padding:5px 12px; font-size:12px; cursor:pointer; }
 .scope-tab.active { background:#fff; color:#4f46e5; box-shadow:0 1px 4px rgba(15,23,42,.08); font-weight:600; }
-.hint { font-size:10.5px; color:#94a3b8; }
 .filter-chip { display:flex; align-items:center; gap:5px; padding:5px 10px; border:1px solid #e2e8f0; border-radius:6px; background:#fff; color:#64748b; font-size:11.5px; cursor:pointer; }
 .filter-chip.active { background:#f0fdf4; border-color:#86efac; color:#15803d; font-weight:600; }
 .filter-dot { width:7px; height:7px; border-radius:50%; background:#22c55e; }
@@ -1106,8 +1101,8 @@ onUnmounted(stopPolling)
 .cloud-error { display:flex; align-items:center; gap:10px; background:#fffbeb; border:1px solid #fde68a; color:#92400e; border-radius:8px; padding:7px 10px; font-size:11.5px; }
 .error-text { flex:1; min-width:0; }
 .error-close { border:none; background:transparent; color:#92400e; cursor:pointer; font-size:13px; }
-.sessions-layout { display:grid; grid-template-columns:360px 1fr; gap:10px; min-height:calc(100vh - 220px); }
-.session-list { border:1px solid #e2e8f0; border-radius:10px; background:#fff; overflow-y:auto; max-height:calc(100vh - 220px); }
+.sessions-layout { flex:1; min-height:0; display:grid; grid-template-columns:360px minmax(0, 1fr); gap:10px; }
+.session-list { border:1px solid #e2e8f0; border-radius:10px; background:#fff; overflow-y:auto; min-height:0; height:100%; }
 .pane-head { display:flex; align-items:center; justify-content:space-between; padding:9px 12px; font-size:11.5px; font-weight:700; color:#475569; border-bottom:1px solid #f1f5f9; position:sticky; top:0; background:#fff; z-index:1; }
 .pane-count { font-size:10px; color:#94a3b8; font-weight:500; }
 .session-item { position:relative; padding:10px 48px 10px 12px; border-bottom:1px solid #f1f5f9; cursor:pointer; }
@@ -1134,7 +1129,7 @@ onUnmounted(stopPolling)
 .session-item:hover .session-del { opacity:.6; }
 .session-del:hover { opacity:1; }
 .pane-empty { padding:22px 12px; font-size:11px; color:#94a3b8; text-align:center; }
-.chat-pane { border:1px solid #e2e8f0; border-radius:10px; background:#fff; display:flex; flex-direction:column; max-height:calc(100vh - 220px); }
+.chat-pane { border:1px solid #e2e8f0; border-radius:10px; background:#fff; display:flex; flex-direction:column; min-height:0; height:100%; }
 .chat-head { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid #f1f5f9; }
 .chat-head-text { flex:1; min-width:0; }
 .chat-title { font-size:13px; font-weight:700; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

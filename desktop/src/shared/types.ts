@@ -441,7 +441,7 @@ declare global {
         openLogFile: () => Promise<void>
         permissions: () => Promise<{ catalog: PermissionDescriptor[]; states: PluginPermissionState[] }>
         setPermission: (pluginId: string, permission: string, enabled: boolean) => Promise<{ success: boolean; error?: string }>
-        onUpdated: (callback: () => void) => void
+        onUpdated: (callback: () => void) => () => void
       }
       search: {
         plugin: (keyword: string, query: string) => Promise<SearchResult[]>

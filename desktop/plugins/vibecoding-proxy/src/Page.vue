@@ -28,18 +28,23 @@ onMounted(loadProjects)
 
 <style scoped>
 .vibe-page {
-  padding: 18px 20px 24px;
+  padding: 14px 16px;
   font-family: 'Segoe UI', sans-serif;
   color: #1e293b;
-  max-width: 1280px;
-  margin: 0 auto;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 .vibe-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
+  flex-shrink: 0;
 }
 .vibe-title h1 {
   font-size: 20px;

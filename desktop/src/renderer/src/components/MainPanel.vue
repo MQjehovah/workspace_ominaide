@@ -21,6 +21,7 @@ const updateInfo = ref<any>({})
 const updateStatus = ref<any>({ status: 'idle' })
 const appVersion = ref('')
 let removeUpdateListener: (() => void) | null = null
+let removePluginsUpdatedListener: (() => void) | null = null
 
 async function toggleNotifDropdown() {
   showNotifDropdown.value = !showNotifDropdown.value
@@ -173,6 +174,8 @@ onMounted(async () => {
     appVersion.value = (await window.mqbox?.update?.info?.())?.version || ''
   } catch { appVersion.value = '' }
   loadPlugins()
+  // Installing/uninstalling a plugin must refresh the sidebar panels immediately.
+  removePluginsUpdatedListener = window.mqbox?.plugin?.onUpdated?.(() => loadPlugins()) || null
   removeUpdateListener = window.mqbox?.update?.onStatus?.((status: any) => {
     updateStatus.value = status
     if (status.status === 'available' || status.status === 'downloaded') updateDialog.value = true
@@ -185,6 +188,7 @@ onMounted(async () => {
 onUnmounted(() => {
   if (notifTimer) clearInterval(notifTimer)
   removeUpdateListener?.()
+  removePluginsUpdatedListener?.()
   document.removeEventListener('mousedown', onDocClick)
 })
 </script>
