@@ -1,6 +1,6 @@
 {
   "name": "omniaide-notes",
-  "version": "1.2.8",
+  "version": "1.2.9",
   "displayName": "笔记",
   "description": "Markdown 笔记",
   "main": "dist/index.js",
@@ -20,7 +20,7 @@
       "api"
     ],
     "builtin": true,
-    "version": "1.2.8",
+    "version": "1.2.9",
     "activation": "lazy",
     "search": true
   },

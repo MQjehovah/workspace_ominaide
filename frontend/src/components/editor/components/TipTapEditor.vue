@@ -4256,12 +4256,13 @@ onBeforeUnmount(() => {
   overflow: visible;
 }
 
+/* 表头吸顶: 工具栏在滚动容器 .editor-content 之外, 所以贴在滚动区顶部即可。
+   之前 top:46px 会在表头上方露出 46px 的正文, 看起来像多了一行/两行表头。 */
 .editor-content :deep(.ProseMirror table tr:first-child > th) {
   position: sticky;
-  top: 46px;
+  top: 0;
   z-index: 3;
-  background: var(--oe-surface);
-  box-shadow: inset 0 -1px 0 var(--oe-border-strong);
+  background: #f8fafc;
 }
 
 .editor-content :deep(.ProseMirror.resize-cursor) {
