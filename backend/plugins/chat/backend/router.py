@@ -250,7 +250,8 @@ async def build_messages(
     from ai.skills.runtime import build_skill_context
 
     t_skill = time.monotonic()
-    skill_ctx = await build_skill_context(bot)
+    # Direct LLM chat (/chat) has no bot; only agent chats expose skills.
+    skill_ctx = await build_skill_context(bot) if bot is not None else ""
     if timing is not None:
         timing["skill_context"] = time.monotonic() - t_skill
     if skill_ctx:

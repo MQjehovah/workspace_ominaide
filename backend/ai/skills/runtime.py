@@ -47,7 +47,9 @@ async def _disabled_keys(bot_id: int) -> set[str]:
     return {row.skill_key for row in rows if not row.enabled}
 
 
-async def enabled_skills(bot: Bot) -> list[SkillDefinition]:
+async def enabled_skills(bot: Bot | None) -> list[SkillDefinition]:
+    if bot is None:
+        return list_skills()
     disabled = await _disabled_keys(bot.id)
     return [skill for skill in list_skills() if skill.key not in disabled]
 
@@ -90,7 +92,9 @@ async def set_bot_skill(
     return {"key": skill_key, "enabled": enabled}
 
 
-async def build_skill_context(bot: Bot) -> str:
+async def build_skill_context(bot: Bot | None) -> str:
+    if bot is None:
+        return ""
     skills = await enabled_skills(bot)
     if not skills:
         return ""

@@ -1,4 +1,24 @@
 import { configureNotesEditor, type EditorHttp } from '../../../../frontend/src/components/editor/index'
+import { buildAiEditorMessage, pickDefaultBotId } from '../../../../frontend/src/components/editor/utils/aiPrompts'
+
+let cachedDefaultBotId: number | null | undefined
+let defaultBotLookup: Promise<number | null> | null = null
+
+async function defaultBotId(): Promise<number | null> {
+  if (cachedDefaultBotId !== undefined) return cachedDefaultBotId
+  if (!defaultBotLookup) {
+    defaultBotLookup = (async () => {
+      try {
+        const data = await (window as any).mqbox?.api?.get('/bots') || []
+        cachedDefaultBotId = pickDefaultBotId(data)
+      } catch {
+        cachedDefaultBotId = null
+      }
+      return cachedDefaultBotId ?? null
+    })()
+  }
+  return defaultBotLookup
+}
 
 function flatten(nodes: any[]): any[] {
   const out: any[] = []
@@ -87,11 +107,11 @@ const http: EditorHttp = {
       return { data: { results } }
     }
     if (url === '/api/editor/ai' || url === '/api/editor/ai/complete') {
-      const instruction = String(data?.instruction || data?.prompt || data?.system || '')
-      const source = String(data?.content || data?.text || data?.selection || data?.before || '')
-      const res = await (window as any).mqbox?.api?.post('/chat', {
-        message: [instruction, source].filter(Boolean).join('\n\n'),
-      }) || {}
+      const message = buildAiEditorMessage(data)
+      const botId = await defaultBotId()
+      const body: Record<string, unknown> = { message }
+      if (botId) body.bot_id = botId
+      const res = await (window as any).mqbox?.api?.post('/chat', body) || {}
       return { data: { result: res.reply || res.content || '' } }
     }
     return { data: await (window as any).mqbox?.api?.post(url, data, config) }

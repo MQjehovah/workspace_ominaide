@@ -1,6 +1,19 @@
 import client from '@/api/client'
 import { apiUrl } from '@/api/base'
 import { configureNotesEditor, type EditorHttp } from '@omniaide/editor'
+import { buildAiEditorMessage, pickDefaultBotId } from '@/components/editor/utils/aiPrompts'
+
+let cachedDefaultBotId: number | null | undefined
+async function defaultBotId(): Promise<number | null> {
+  if (cachedDefaultBotId !== undefined) return cachedDefaultBotId
+  try {
+    const res = await client.get('/bots')
+    cachedDefaultBotId = pickDefaultBotId(res.data)
+  } catch {
+    cachedDefaultBotId = null
+  }
+  return cachedDefaultBotId
+}
 
 function flatten(nodes: any[]): any[] {
   const out: any[] = []
@@ -75,19 +88,13 @@ const http: EditorHttp = {
       return { data: { results } }
     }
     if (url === '/api/editor/ai' || url === '/api/editor/ai/complete') {
-      const actionPrompts: Record<string, string> = {
-        rewrite: '请改写下面的文字，保持原意但更自然流畅，只返回改写后的内容。',
-        polish: '请润色下面的文字，只返回润色后的内容。',
-        summarize: '请用简洁的中文总结下面的内容，只返回总结。',
-        translate: '请把下面的内容翻译成中文，只返回译文。',
-        continue: '请自然续写下面的内容，只返回续写部分。',
-        expand: '请扩写下面的内容，只返回扩写后的内容。',
-      }
-      const action = String(data?.action || '')
-      const instruction = String(data?.instruction || data?.prompt || data?.system || actionPrompts[action] || '')
-      const source = String(data?.text || data?.content || data?.selection || data?.before || data?.context || '')
-      const message = [instruction, source].filter(Boolean).join('\n\n')
-      const res = await client.post('/chat', { message }, { timeout: 120000 })
+      const message = buildAiEditorMessage(data)
+      const botId = await defaultBotId()
+      const body: Record<string, unknown> = { message }
+      // Passing the default bot avoids the bot-less /chat path and keeps the
+      // editor on the same model as the assistant.
+      if (botId) body.bot_id = botId
+      const res = await client.post('/chat', body, { timeout: 120000 })
       return { data: { result: res.data?.reply || res.data?.content || '' } }
     }
     return client.post(url, data, config)

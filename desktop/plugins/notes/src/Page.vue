@@ -121,6 +121,7 @@ import TipTapEditor from './TipTapEditor.vue'
 import TreeNode from './TreeNode.vue'
 import { normalizeStoredContent } from './normalizeNote'
 import { renderMarkdown } from '../../../../frontend/src/utils/markdown'
+import { pickDefaultBotId } from '../../../../frontend/src/components/editor/utils/aiPrompts'
 
 const tree = ref<any[]>([])
 const currentId = ref<number | null>(null)
@@ -338,8 +339,13 @@ async function quickAi() {
   if (!text || quickLoading.value) return
   quickLoading.value = true
   try {
+    let botId: number | null = null
+    try {
+      botId = pickDefaultBotId(await window.mqbox?.api.get('/bots') || [])
+    } catch { botId = null }
     const chat = await window.mqbox?.api.post('/chat', {
       message: `请把下面这条灵感/想法扩写成一篇有条理、内容充实的笔记（用中文，Markdown 格式，包含小标题）。\n\n灵感：${text}`,
+      ...(botId ? { bot_id: botId } : {}),
     })
     const content = chat?.reply || text
     const res = await window.mqbox?.api.post('/plugins/notes', { title: text.slice(0, 30), content })
