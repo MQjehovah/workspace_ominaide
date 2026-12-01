@@ -168,7 +168,12 @@ async def note_list(user_id: int, args: dict) -> MCPCallResponse:
 
 
 async def note_get(user_id: int, args: dict) -> MCPCallResponse:
-    """Read a note's full content by id, or look it up by (partial) title."""
+    """Read a note's full content by id, or look it up by (partial) title.
+
+    Parent notes often only contain a title + TOC; their chapters are child
+    notes. ``include_children`` appends those children's bodies so the agent
+    can work on a whole document instead of an empty index page.
+    """
     from sqlalchemy import select
     from plugins.notes.backend.models import PluginNote
     from plugins.notes.backend.service import get_note
@@ -176,6 +181,7 @@ async def note_get(user_id: int, args: dict) -> MCPCallResponse:
 
     raw_id = args.get("note_id")
     title = str(args.get("title") or "").strip()
+    include_children = bool(args.get("include_children"))
     notes: list = []
     async with async_session() as db:
         if raw_id not in (None, ""):
@@ -204,20 +210,58 @@ async def note_get(user_id: int, args: dict) -> MCPCallResponse:
         else:
             return _err("请提供 note_id 或 title")
 
-    if len(notes) > 1:
-        lines = ["匹配到多篇笔记，请用 note_id 指定具体一篇："]
-        for n in notes:
-            stamp = n.updated_at.strftime("%m-%d %H:%M") if n.updated_at else ""
-            lines.append(f"#{n.id} 《{n.title or '无标题'}》 {stamp}".rstrip())
-        return _ok("\n".join(lines))
+        if len(notes) > 1:
+            lines = ["匹配到多篇笔记，请用 note_id 指定具体一篇："]
+            for n in notes:
+                stamp = n.updated_at.strftime("%m-%d %H:%M") if n.updated_at else ""
+                lines.append(f"#{n.id} 《{n.title or '无标题'}》 {stamp}".rstrip())
+            return _ok("\n".join(lines))
 
-    note = notes[0]
-    content = note.content or ""
-    body = content[:40000]
-    lines = [f"#{note.id} 《{note.title or '无标题'}》", "", body]
+        note = notes[0]
+        content = note.content or ""
+
+        # Direct child notes = chapters of an index/parent note.
+        child_rows = await db.execute(
+            select(PluginNote)
+            .where(PluginNote.user_id == user_id, PluginNote.parent_id == note.id)
+            .order_by(PluginNote.sort_order, PluginNote.id)
+        )
+        children = [c for c in child_rows.scalars().all() if not c.is_folder]
+
+        def _child_body(child: PluginNote) -> str:
+            return child.content or ""
+
+    lines = [f"#{note.id} 《{note.title or '无标题'}》", "", content[:40000]]
     if len(content) > 40000:
         lines.append("")
-        lines.append("（内容过长，已截断为前 40000 字）")
+        lines.append("（正文过长，已截断为前 40000 字）")
+
+    if children:
+        lines.append("")
+        lines.append(f"## 子笔记（{len(children)} 篇）")
+        for c in children[:40]:
+            lines.append(f"#{c.id} 《{c.title or '无标题'}》")
+        lines.append("")
+        lines.append(
+            "说明：这一类父页面的正文通常就是目录，实际内容在子笔记里。"
+            "需要整篇内容时再次调用 note_get 并传 include_children=true（或逐个读取子笔记）。"
+        )
+        if include_children:
+            budget = 60000
+            used = 0
+            lines.append("")
+            lines.append("## 子笔记正文")
+            for c in children[:40]:
+                body = _child_body(c)
+                if used + len(body) > budget:
+                    lines.append("")
+                    lines.append(f"（子笔记内容超过 {budget} 字，其余已省略）")
+                    break
+                lines.append("")
+                lines.append(f"### 《{c.title or '无标题'}》 (#{c.id})")
+                lines.append("")
+                lines.append(body)
+                used += len(body)
     return _ok("\n".join(lines))
 
 
@@ -844,10 +888,11 @@ TOOLS = [
         note_list,
     ),
     (
-        MCPTool(name="note_get", description="读取一篇笔记的完整正文。用 note_id（推荐，先通过 note_list/search_notes 获取）或 title 查找。优化笔记前必须先调用它拿到全文。",
+        MCPTool(name="note_get", description="读取一篇笔记的完整正文。用 note_id（推荐，先通过 note_list/search_notes 获取）或 title 查找。父页面往往只有标题+目录，正文在子笔记里：返回结果会列出子笔记 id，传 include_children=true 可一次性读取所有子笔记正文。优化整篇/整本文档前先调用它。",
                 inputSchema={"type": "object", "properties": {
                     "note_id": {"type": "integer", "description": "笔记 ID"},
                     "title": {"type": "string", "description": "标题（可部分匹配），不确定 ID 时使用"},
+                    "include_children": {"type": "boolean", "description": "同时读取子笔记（章节）正文，父页面/目录页需要设为 true"},
                 }}),
         note_get,
     ),
