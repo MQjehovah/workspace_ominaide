@@ -57,16 +57,27 @@ app.on('open-url', (event, url) => {
 const preloadPath = join(__dirname, '../preload/index.js')
 
 function createRenderer(view: string, opts: { width: number; height: number; frame?: boolean; transparent?: boolean; resizable?: boolean }) {
+  const transparent = opts.transparent ?? false
+  const isWindows = process.platform === 'win32'
   const win = new BrowserWindow({
     width: opts.width,
     height: opts.height,
     resizable: opts.resizable ?? false,
     frame: opts.frame ?? false,
-    transparent: opts.transparent ?? false,
+    transparent,
+    // Windows paints an opaque white client area behind transparent windows
+    // unless the background colour is explicitly fully transparent. Without
+    // this the search popup shows a white block above the input.
+    backgroundColor: transparent ? '#00000000' : '#ffffffff',
+    hasShadow: !(transparent && isWindows),
+    ...(transparent && isWindows ? { thickFrame: false } : {}),
     icon: join(__dirname, '../../assets/icon.png'),
     show: false,
     webPreferences: { preload: preloadPath, contextIsolation: true, nodeIntegration: false },
   })
+  if (transparent) {
+    try { win.setBackgroundColor('#00000000') } catch { /* ignore */ }
+  }
   const url = process.env.VITE_DEV_SERVER_URL
     ? `${process.env.VITE_DEV_SERVER_URL}?view=${view}`
     : `file://${join(__dirname, '../../dist/index.html').replace(/\\/g, '/')}?view=${view}`
