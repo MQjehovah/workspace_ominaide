@@ -31,6 +31,13 @@
       <span class="node-icon" :class="{ folder: node.is_folder }">{{ iconOf }}</span>
       <span class="item-title">{{ node.title || '无标题' }}</span>
       <span v-if="node.is_folder" class="folder-badge">文件夹</span>
+      <button
+        v-if="!node.is_folder"
+        class="fav-toggle"
+        :class="{ starred: isStarred }"
+        :title="isStarred ? '取消收藏' : '收藏'"
+        @click.stop="emit('favorite', node.id)"
+      >{{ isStarred ? '★' : '☆' }}</button>
       <div class="item-actions" @click.stop>
         <el-button text size="small" :icon="Plus" @click="$emit('createChild', node.id)" />
         <el-popconfirm title="确定删除？" @confirm="$emit('delete', node.id)">
@@ -47,9 +54,11 @@
         :node="child"
         :current-id="currentId"
         :depth="depth + 1"
+        :favorites="favorites"
         @select="(id: number) => $emit('select', id)"
         @create-child="(id: number) => $emit('createChild', id)"
         @delete="(id: number) => $emit('delete', id)"
+        @favorite="(id: number) => $emit('favorite', id)"
         @move="(src: number, tgt: number, pos: 'before' | 'after' | 'inside') => $emit('move', src, tgt, pos)"
       />
     </div>
@@ -63,11 +72,12 @@
 import { computed, ref, watch } from 'vue'
 import { Plus, Delete } from '@element-plus/icons-vue'
 
-const props = defineProps<{ node: any; currentId: number | null; depth: number }>()
+const props = defineProps<{ node: any; currentId: number | null; depth: number; favorites?: number[] }>()
 const emit = defineEmits<{
   select: [id: number]
   createChild: [id: number]
   delete: [id: number]
+  favorite: [id: number]
   move: [sourceId: number, targetId: number, position: 'before' | 'after' | 'inside']
 }>()
 
@@ -77,6 +87,7 @@ const expanded = ref(props.depth < 1)
 const dragging = ref(false)
 const dropPos = ref<'before' | 'after' | 'inside' | null>(null)
 const hasChildren = computed(() => (props.node.children?.length || 0) > 0)
+const isStarred = computed(() => (props.favorites || []).includes(props.node.id))
 
 const iconOf = computed(() => {
   if (props.node.icon) return props.node.icon
@@ -196,6 +207,15 @@ function onDrop(e: DragEvent) {
   padding: 1px 6px; border-radius: 999px;
 }
 
+.fav-toggle {
+  border: none; background: transparent; cursor: pointer;
+  padding: 0 3px; line-height: 1; font-size: 12px;
+  color: #c3cad6; opacity: 0; flex-shrink: 0;
+  transition: opacity .12s, color .12s;
+}
+.tree-item:hover .fav-toggle { opacity: 1; }
+.fav-toggle.starred { opacity: 1; color: #f5a623; }
+.fav-toggle:hover { color: #f5a623; }
 .item-actions { display: none; gap: 2px; flex-shrink: 0; }
 .tree-item:hover .item-actions { display: flex; }
 .empty-hint { font-size: 11px; color: #b5bdc9; padding: 3px 0 5px; }

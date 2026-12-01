@@ -70,15 +70,35 @@
             <el-empty v-if="!noteSearchLoading && !noteSearchResults.length" description="没有匹配的笔记" :image-size="50" />
           </template>
           <template v-else>
+            <div v-if="favoriteNotes.length" class="fav-block">
+              <div class="fav-head">
+                <span>收藏</span>
+                <span class="fav-count">{{ favoriteNotes.length }}</span>
+              </div>
+              <div
+                v-for="n in favoriteNotes"
+                :key="'fav-' + n.id"
+                class="fav-item"
+                :class="{ active: currentId === n.id }"
+                @click="openNote(n.id)"
+              >
+                <span class="fav-star">★</span>
+                <span class="fav-title">{{ n.title || '无标题' }}</span>
+                <button class="fav-remove" title="取消收藏" @click.stop="toggleFavorite(n.id)">×</button>
+              </div>
+              <div class="fav-divider"></div>
+            </div>
             <TreeNode
               v-for="node in tree"
               :key="node.id"
               :node="node"
               :current-id="currentId"
               :depth="0"
+              :favorites="favorites"
               @select="openNote"
               @create-child="createChildNote"
               @delete="deleteNode"
+              @favorite="toggleFavorite"
               @move="handleMove"
             />
             <el-empty v-if="!tree.length" description="暂无笔记" :image-size="60" />
@@ -245,6 +265,36 @@ function fmtDate(value?: string | null) {
 
 const tree = ref<any[]>([])
 const currentId = ref<number | null>(null)
+
+// ---- Favorites (stored per browser; the desktop plugin keeps its own list) ----
+const FAVORITES_KEY = 'notes_favorites'
+
+function readFavorites(): number[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed.map(Number).filter(n => Number.isFinite(n) && n > 0) : []
+  } catch { return [] }
+}
+
+const favorites = ref<number[]>(readFavorites())
+
+function persistFavorites(): void {
+  try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites.value)) } catch { /* ignore */ }
+}
+
+function toggleFavorite(id: number): void {
+  const set = new Set(favorites.value)
+  if (set.has(id)) set.delete(id)
+  else set.add(id)
+  favorites.value = [...set]
+  persistFavorites()
+}
+
+const favoriteNotes = computed(() => {
+  const notes = flattenTree(tree.value).filter((n: any) => !n.is_folder)
+  const byId = new Map<number, any>(notes.map((n: any) => [n.id, n]))
+  return favorites.value.map(id => byId.get(id)).filter(Boolean)
+})
 const route = useRoute()
 const router = useRouter()
 const noteTitle = ref('')
@@ -337,6 +387,12 @@ async function loadTree() {
   try {
     const res = await client.get('/plugins/notes/tree')
     tree.value = res.data
+    const existing = new Set(flattenTree(tree.value).filter((n: any) => !n.is_folder).map((n: any) => n.id))
+    const pruned = favorites.value.filter(id => existing.has(id))
+    if (pruned.length !== favorites.value.length) {
+      favorites.value = pruned
+      persistFavorites()
+    }
   } catch (e) { console.error(e) }
   finally { loading.value = false }
 }
@@ -707,6 +763,17 @@ onUnmounted(() => {
 .sidebar-tools { display: flex; gap: 2px; }
 .note-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
 .sidebar-foot { padding: 10px 14px; border-top: 1px solid #eef2f6; color: #9aa3b2; font-size: 11px; }
+.fav-block { padding: 8px 8px 4px; }
+.fav-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 6px; font-size: 11px; font-weight: 600; color: #8a94a6; }
+.fav-count { color: #b6bfcc; font-weight: 500; }
+.fav-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 7px; cursor: pointer; font-size: 13px; color: #334155; }
+.fav-item:hover { background: #f4f7fc; }
+.fav-item.active { background: #eef2ff; color: #3730a3; font-weight: 600; }
+.fav-star { flex-shrink: 0; font-size: 11px; color: #f5a623; }
+.fav-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fav-remove { display: none; border: none; background: transparent; color: #9aa3b2; cursor: pointer; font-size: 13px; line-height: 1; padding: 0 2px; }
+.fav-item:hover .fav-remove { display: block; }
+.fav-divider { height: 1px; background: #eef2f6; margin: 6px 6px 4px; }
 .search-result { padding: 10px 10px; border-radius: 9px; cursor: pointer; }
 .search-result:hover { background: #f3f7fc; }
 .search-result.active { background: #eaf3ff; }
