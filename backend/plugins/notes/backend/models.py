@@ -70,3 +70,17 @@ class NoteTerm(Base):
     __table_args__ = (
         UniqueConstraint("note_id", "term", name="uq_note_term"),
     )
+
+
+class NoteFavorite(Base):
+    """Per-user note bookmarks, shared by web, desktop and mobile clients."""
+    __tablename__ = "plugin_note_favorites"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    note_id = Column(Integer, ForeignKey("plugin_notes.id"), nullable=False, index=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "note_id", name="uq_note_favorite"),
+    )

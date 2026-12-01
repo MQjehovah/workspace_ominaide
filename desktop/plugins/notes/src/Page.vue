@@ -202,25 +202,49 @@ function resetSidebarWidth(): void {
   try { localStorage.setItem(SIDEBAR_WIDTH_KEY, '240') } catch { /* ignore */ }
 }
 
-function readFavorites(): number[] {
+const favorites = ref<number[]>([])
+
+async function loadFavorites(): Promise<void> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]')
-    return Array.isArray(parsed) ? parsed.map(Number).filter(n => Number.isFinite(n) && n > 0) : []
-  } catch { return [] }
+    const res = await window.mqbox?.api.get('/plugins/notes/favorites') || {}
+    favorites.value = (res.ids || []).map(Number).filter((n: number) => Number.isFinite(n) && n > 0)
+  } catch {
+    favorites.value = []
+  }
 }
 
-const favorites = ref<number[]>(readFavorites())
-
-function persistFavorites(): void {
-  try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites.value)) } catch { /* ignore */ }
+/** Move favorites saved by an earlier local-only build to the server once. */
+async function migrateLocalFavorites(): Promise<void> {
+  let ids: number[] = []
+  try {
+    const raw = localStorage.getItem(FAVORITES_KEY)
+    if (!raw) return
+    const parsed = JSON.parse(raw)
+    ids = Array.isArray(parsed) ? parsed.map(Number).filter(n => Number.isFinite(n) && n > 0) : []
+    localStorage.removeItem(FAVORITES_KEY)
+  } catch {
+    return
+  }
+  for (const id of ids) {
+    try { await window.mqbox?.api.post(`/plugins/notes/${id}/favorite`, { favorite: true }) } catch { /* ignore stale ids */ }
+  }
 }
 
-function toggleFavorite(id: number): void {
+async function toggleFavorite(id: number): Promise<void> {
+  const next = !favorites.value.includes(id)
   const set = new Set(favorites.value)
-  if (set.has(id)) set.delete(id)
-  else set.add(id)
+  if (next) set.add(id)
+  else set.delete(id)
   favorites.value = [...set]
-  persistFavorites()
+  try {
+    await window.mqbox?.api.post(`/plugins/notes/${id}/favorite`, { favorite: next })
+  } catch (e) {
+    const revert = new Set(favorites.value)
+    if (next) revert.delete(id)
+    else revert.add(id)
+    favorites.value = [...revert]
+    console.error('[notes] favorite toggle failed:', e)
+  }
 }
 
 const favoriteNotes = computed(() => {
@@ -392,12 +416,6 @@ async function loadTree() {
   try {
     const res = await window.mqbox?.api.get('/plugins/notes/tree') || []
     tree.value = Array.isArray(res) ? res : []
-    const existing = new Set(flattenTree(tree.value).filter((n: any) => !n.is_folder).map((n: any) => n.id))
-    const pruned = favorites.value.filter(id => existing.has(id))
-    if (pruned.length !== favorites.value.length) {
-      favorites.value = pruned
-      persistFavorites()
-    }
   } catch { tree.value = [] }
 }
 
@@ -602,6 +620,8 @@ async function deleteNode(id: number) {
 
 onMounted(async () => {
   await loadTree()
+  await migrateLocalFavorites()
+  await loadFavorites()
   // Support `?id=123` / `?noteId=123` from the panel, search results and deep links.
   const params = new URLSearchParams(window.location.search)
   const requestedId = Number(params.get('id') || params.get('noteId') || 0)

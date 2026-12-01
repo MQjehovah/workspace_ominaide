@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pathlib import Path
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from core.database.session import get_db
 from core.auth.dependencies import get_current_user
@@ -43,6 +44,10 @@ class RagAskRequest(BaseModel):
 
 class RagReindexRequest(BaseModel):
     limit: int = 200
+
+
+class FavoriteRequest(BaseModel):
+    favorite: bool = True
 
 
 class ImportLibraryRequest(BaseModel):
@@ -299,6 +304,56 @@ async def similar_notes(
     return {"results": await notes_rag.similar_notes(
         db, user["id"], note_id, top_k=limit
     )}
+
+
+@router.get("/favorites")
+async def list_favorites(
+    user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Favorite note ids for the current user (synced across clients)."""
+    from plugins.notes.backend.models import NoteFavorite, PluginNote
+
+    rows = await db.execute(
+        select(NoteFavorite.note_id)
+        .join(PluginNote, PluginNote.id == NoteFavorite.note_id)
+        .where(
+            NoteFavorite.user_id == user["id"],
+            PluginNote.user_id == user["id"],
+            PluginNote.is_folder == 0,
+        )
+        .order_by(NoteFavorite.created_at.desc(), NoteFavorite.id.desc())
+    )
+    return {"ids": [row[0] for row in rows.all()]}
+
+
+@router.post("/{note_id}/favorite")
+async def set_favorite(
+    note_id: int,
+    req: FavoriteRequest,
+    user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Mark or unmark a note as favorite. Idempotent."""
+    from plugins.notes.backend.models import NoteFavorite, PluginNote
+
+    note = await db.get(PluginNote, note_id)
+    if not note or note.user_id != user["id"] or note.is_folder:
+        raise HTTPException(status_code=404, detail="Note not found")
+    row = (
+        await db.execute(
+            select(NoteFavorite).where(
+                NoteFavorite.user_id == user["id"],
+                NoteFavorite.note_id == note_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if req.favorite and row is None:
+        db.add(NoteFavorite(user_id=user["id"], note_id=note_id))
+    elif not req.favorite and row is not None:
+        await db.delete(row)
+    await db.commit()
+    return {"note_id": note_id, "favorite": bool(req.favorite)}
 
 
 @router.get("/{note_id}", response_model=NoteResponse)

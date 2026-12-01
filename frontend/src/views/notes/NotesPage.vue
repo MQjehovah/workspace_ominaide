@@ -266,28 +266,52 @@ function fmtDate(value?: string | null) {
 const tree = ref<any[]>([])
 const currentId = ref<number | null>(null)
 
-// ---- Favorites (stored per browser; the desktop plugin keeps its own list) ----
+// ---- Favorites (server-side, shared by web / desktop / mobile) ----
 const FAVORITES_KEY = 'notes_favorites'
+const favorites = ref<number[]>([])
 
-function readFavorites(): number[] {
+async function loadFavorites(): Promise<void> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]')
-    return Array.isArray(parsed) ? parsed.map(Number).filter(n => Number.isFinite(n) && n > 0) : []
-  } catch { return [] }
+    const res = await client.get('/plugins/notes/favorites')
+    favorites.value = (res.data?.ids || []).map(Number).filter((n: number) => Number.isFinite(n) && n > 0)
+  } catch {
+    favorites.value = []
+  }
 }
 
-const favorites = ref<number[]>(readFavorites())
-
-function persistFavorites(): void {
-  try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites.value)) } catch { /* ignore */ }
+/** Move favorites saved by an earlier local-only build to the server once. */
+async function migrateLocalFavorites(): Promise<void> {
+  let ids: number[] = []
+  try {
+    const raw = localStorage.getItem(FAVORITES_KEY)
+    if (!raw) return
+    const parsed = JSON.parse(raw)
+    ids = Array.isArray(parsed) ? parsed.map(Number).filter(n => Number.isFinite(n) && n > 0) : []
+    localStorage.removeItem(FAVORITES_KEY)
+  } catch {
+    return
+  }
+  for (const id of ids) {
+    try { await client.post(`/plugins/notes/${id}/favorite`, { favorite: true }) } catch { /* ignore stale ids */ }
+  }
 }
 
-function toggleFavorite(id: number): void {
+async function toggleFavorite(id: number): Promise<void> {
+  const next = !favorites.value.includes(id)
   const set = new Set(favorites.value)
-  if (set.has(id)) set.delete(id)
-  else set.add(id)
+  if (next) set.add(id)
+  else set.delete(id)
   favorites.value = [...set]
-  persistFavorites()
+  try {
+    await client.post(`/plugins/notes/${id}/favorite`, { favorite: next })
+  } catch {
+    // Revert the optimistic update.
+    const revert = new Set(favorites.value)
+    if (next) revert.delete(id)
+    else revert.add(id)
+    favorites.value = [...revert]
+    ElMessage.error('收藏操作失败')
+  }
 }
 
 const favoriteNotes = computed(() => {
@@ -387,12 +411,6 @@ async function loadTree() {
   try {
     const res = await client.get('/plugins/notes/tree')
     tree.value = res.data
-    const existing = new Set(flattenTree(tree.value).filter((n: any) => !n.is_folder).map((n: any) => n.id))
-    const pruned = favorites.value.filter(id => existing.has(id))
-    if (pruned.length !== favorites.value.length) {
-      favorites.value = pruned
-      persistFavorites()
-    }
   } catch (e) { console.error(e) }
   finally { loading.value = false }
 }
@@ -703,6 +721,8 @@ onMounted(async () => {
   syncNotesViewport()
   window.addEventListener('resize', syncNotesViewport)
   await loadTree()
+  await migrateLocalFavorites()
+  await loadFavorites()
   const id = Number(route.query.id)
   if (Number.isFinite(id) && id > 0) {
     await openNote(id)
