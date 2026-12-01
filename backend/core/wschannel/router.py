@@ -305,14 +305,25 @@ async def coding_session_delete(
 ):
     row = await coding_sessions.get_session(user["id"], machine_id, session_id)
     agent = row.agent if row is not None else "opencode"
-    result = await _machine_call(
-        user["id"],
-        machine_id,
-        "session.delete",
-        {"agent": agent, "session_id": session_id},
-        timeout=30,
-    )
+    warning = ""
+    try:
+        result = await _machine_call(
+            user["id"],
+            machine_id,
+            "session.delete",
+            {"agent": agent, "session_id": session_id},
+            timeout=10,
+        )
+    except HTTPException as exc:
+        # The machine may be offline or unresponsive, or the session may already
+        # be gone from OpenCode ("Session not found"). Either way, drop the stale
+        # row so the list can be cleaned up; a machine snapshot may re-add it if
+        # the session still exists remotely.
+        warning = str(exc.detail or "")
+        result = {}
     await coding_sessions.remove_session(user["id"], machine_id, session_id)
+    if warning:
+        return {"deleted": True, "remote": False, "warning": warning}
     return result
 
 
