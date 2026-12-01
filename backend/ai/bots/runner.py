@@ -44,7 +44,7 @@ from core.config.settings import settings
 from core.database.session import async_session
 
 TERMINAL = ("done", "failed", "cancelled")
-MAX_TOOL_OUTPUT = 8000
+MAX_TOOL_OUTPUT = 30000
 
 _tasks: set[asyncio.Task] = set()
 _active: set[int] = set()

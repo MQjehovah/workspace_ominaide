@@ -315,6 +315,40 @@ async def reindex_all(user_id: int, limit: int = 200) -> dict[str, int]:
     return stats
 
 
+_backfilling: set[int] = set()
+
+
+async def _backfill_missing(user_id: int, limit: int = 10) -> None:
+    """Index notes that were created/imported before RAG indexing existed.
+
+    Older notes (or notes whose first index failed) stay invisible to search
+    forever because ``ensure_indexed`` only fires when the whole index is
+    empty. Heal a few per query in the background.
+    """
+    try:
+        async with async_session() as db:
+            sub = select(NoteChunk.note_id).where(NoteChunk.user_id == user_id)
+            rows = await db.execute(
+                select(PluginNote)
+                .where(
+                    PluginNote.user_id == user_id,
+                    PluginNote.is_folder == 0,
+                    PluginNote.content.isnot(None),
+                    func.length(PluginNote.content) > 0,
+                    ~PluginNote.id.in_(sub),
+                )
+                .order_by(PluginNote.updated_at.desc())
+                .limit(max(1, limit))
+            )
+            notes = [(n.id, n.title or "", n.content or "") for n in rows.scalars().all()]
+        for note_id, title, content in notes:
+            await index_note_rag(user_id, note_id, title, content)
+    except Exception as e:
+        log.warning(f"[notes.rag] backfill error user={user_id}: {e}")
+    finally:
+        _backfilling.discard(user_id)
+
+
 async def ensure_indexed(user_id: int, limit: int = 500) -> dict[str, int]:
     """Lazy one-time backfill so existing notes work before the first save.
 
@@ -331,6 +365,9 @@ async def ensure_indexed(user_id: int, limit: int = 500) -> dict[str, int]:
         )).scalar() or 0
     if notes and not chunks:
         return await reindex_all(user_id, limit=limit)
+    if notes and chunks and user_id not in _backfilling:
+        _backfilling.add(user_id)
+        asyncio.create_task(_backfill_missing(user_id, limit=10))
     return {}
 
 

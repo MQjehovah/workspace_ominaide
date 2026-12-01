@@ -8,7 +8,7 @@ import asyncio
 import smtplib
 from email.message import EmailMessage
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ai.mcp.core import MCPCallResponse, MCPContent, MCPTool
 from core.database.session import async_session
@@ -20,6 +20,15 @@ def _ok(text: str) -> MCPCallResponse:
 
 def _err(text: str) -> MCPCallResponse:
     return MCPCallResponse(isError=True, content=[MCPContent(text=text)])
+
+
+async def _reindex_note_later(note_id: int, user_id: int, title: str, content: str) -> None:
+    """Fire-and-forget RAG backfill for a note that was never indexed."""
+    try:
+        from plugins.notes.backend.rag import index_note_rag
+        await index_note_rag(user_id, note_id, title, content)
+    except Exception:
+        pass
 
 
 def _int(args: dict, key: str, required: bool = True) -> int:
@@ -141,7 +150,7 @@ async def event_delete(user_id: int, args: dict) -> MCPCallResponse:
 async def note_list(user_id: int, args: dict) -> MCPCallResponse:
     """List recent notes with their ids so the agent can pick one to read."""
     from sqlalchemy import select
-    from plugins.notes.backend.models import PluginNote
+    from plugins.notes.backend.models import NoteChunk, PluginNote
     from core.database.session import async_session
 
     try:
@@ -175,7 +184,7 @@ async def note_get(user_id: int, args: dict) -> MCPCallResponse:
     can work on a whole document instead of an empty index page.
     """
     from sqlalchemy import select
-    from plugins.notes.backend.models import PluginNote
+    from plugins.notes.backend.models import NoteChunk, PluginNote
     from plugins.notes.backend.service import get_note
     from core.database.session import async_session
 
@@ -228,13 +237,40 @@ async def note_get(user_id: int, args: dict) -> MCPCallResponse:
         )
         children = [c for c in child_rows.scalars().all() if not c.is_folder]
 
-        def _child_body(child: PluginNote) -> str:
-            return child.content or ""
+        # If the note is missing from the RAG index, backfill it in the
+        # background so later searches can see this chapter.
+        try:
+            chunk_count = (await db.execute(
+                select(func.count(NoteChunk.id)).where(NoteChunk.note_id == note.id)
+            )).scalar() or 0
+            if chunk_count == 0 and content.strip():
+                asyncio.create_task(_reindex_note_later(note.id, user_id, note.title or "", content))
+        except Exception:
+            pass
 
-    lines = [f"#{note.id} 《{note.title or '无标题'}》", "", content[:40000]]
-    if len(content) > 40000:
+    try:
+        offset = max(0, int(args.get("offset") or 0))
+    except (TypeError, ValueError):
+        offset = 0
+    try:
+        limit = int(args.get("limit") or 20000)
+    except (TypeError, ValueError):
+        limit = 20000
+    limit = min(max(limit, 1000), 28000)
+
+    total = len(content)
+    start = min(offset, total)
+    end = min(start + limit, total)
+    body = content[start:end]
+    lines = [
+        f"#{note.id} 《{note.title or '无标题'}》",
+        f"（正文共 {total} 字，本次返回第 {start}–{end} 字）",
+        "",
+        body,
+    ]
+    if end < total:
         lines.append("")
-        lines.append("（正文过长，已截断为前 40000 字）")
+        lines.append(f"（还有 {total - end} 字未读，继续调用 note_get 并传 offset={end}）")
 
     if children:
         lines.append("")
@@ -247,21 +283,24 @@ async def note_get(user_id: int, args: dict) -> MCPCallResponse:
             "需要整篇内容时再次调用 note_get 并传 include_children=true（或逐个读取子笔记）。"
         )
         if include_children:
-            budget = 60000
+            budget = 20000
             used = 0
+            skipped: list[str] = []
             lines.append("")
             lines.append("## 子笔记正文")
             for c in children[:40]:
-                body = _child_body(c)
-                if used + len(body) > budget:
-                    lines.append("")
-                    lines.append(f"（子笔记内容超过 {budget} 字，其余已省略）")
-                    break
+                child_body = c.content or ""
+                if used + len(child_body) > budget:
+                    skipped.append(f"#{c.id} 《{c.title or '无标题'}》")
+                    continue
                 lines.append("")
                 lines.append(f"### 《{c.title or '无标题'}》 (#{c.id})")
                 lines.append("")
-                lines.append(body)
-                used += len(body)
+                lines.append(child_body)
+                used += len(child_body)
+            if skipped:
+                lines.append("")
+                lines.append("（以下子笔记超出本次篇幅，请按 id 单独读取：" + "、".join(skipped[:10]) + "）")
     return _ok("\n".join(lines))
 
 
@@ -888,10 +927,12 @@ TOOLS = [
         note_list,
     ),
     (
-        MCPTool(name="note_get", description="读取一篇笔记的完整正文。用 note_id（推荐，先通过 note_list/search_notes 获取）或 title 查找。父页面往往只有标题+目录，正文在子笔记里：返回结果会列出子笔记 id，传 include_children=true 可一次性读取所有子笔记正文。优化整篇/整本文档前先调用它。",
+        MCPTool(name="note_get", description="读取一篇笔记的完整正文。用 note_id（推荐，先通过 note_list/search_notes 获取）或 title 查找。返回里会标注正文总字数；长笔记按 offset 分页读取（每次约 2 万字），看到「还有 N 字未读」时用 offset 继续读，直到读完。父页面往往只有标题+目录，正文在子笔记里：返回结果会列出子笔记 id，传 include_children=true 可附带子笔记正文。优化整篇/整本文档前先调用它。",
                 inputSchema={"type": "object", "properties": {
                     "note_id": {"type": "integer", "description": "笔记 ID"},
                     "title": {"type": "string", "description": "标题（可部分匹配），不确定 ID 时使用"},
+                    "offset": {"type": "integer", "description": "从第几个字符开始读，默认 0；用于读取长笔记的后续部分"},
+                    "limit": {"type": "integer", "description": "本次最多返回多少字符，默认 20000，最大 28000"},
                     "include_children": {"type": "boolean", "description": "同时读取子笔记（章节）正文，父页面/目录页需要设为 true"},
                 }}),
         note_get,

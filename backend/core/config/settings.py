@@ -116,7 +116,7 @@ class Settings(BaseSettings):
     context_compress_enabled: bool = True
     context_compress_threshold_chars: int = 60000
     context_keep_recent_turns: int = 6
-    context_tool_result_max_chars: int = 8000
+    context_tool_result_max_chars: int = 30000
     context_summary_max_chars: int = 4000
     context_summary_model: str = ""
     # Proactive interruption policy for notifications/voice proposals.
