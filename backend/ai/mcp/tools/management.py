@@ -138,6 +138,89 @@ async def event_delete(user_id: int, args: dict) -> MCPCallResponse:
 # Notes
 # ---------------------------------------------------------------------------
 
+async def note_list(user_id: int, args: dict) -> MCPCallResponse:
+    """List recent notes with their ids so the agent can pick one to read."""
+    from sqlalchemy import select
+    from plugins.notes.backend.models import PluginNote
+    from core.database.session import async_session
+
+    try:
+        limit = min(max(int(args.get("limit") or 20), 1), 50)
+    except (TypeError, ValueError):
+        limit = 20
+    async with async_session() as db:
+        rows = await db.execute(
+            select(PluginNote)
+            .where(PluginNote.user_id == user_id, PluginNote.is_folder == 0)
+            .order_by(PluginNote.updated_at.desc(), PluginNote.id.desc())
+            .limit(limit)
+        )
+        notes = list(rows.scalars().all())
+    if not notes:
+        return _ok("还没有笔记。")
+    lines = [f"最近 {len(notes)} 篇笔记（先用 note_get 读取全文，再修改）："]
+    for n in notes:
+        snippet = " ".join((n.content or "").split())[:60]
+        stamp = n.updated_at.strftime("%m-%d %H:%M") if n.updated_at else ""
+        suffix = f" · {snippet}" if snippet else ""
+        lines.append(f"#{n.id} 《{n.title or '无标题'}》 {stamp}{suffix}".rstrip())
+    return _ok("\n".join(lines))
+
+
+async def note_get(user_id: int, args: dict) -> MCPCallResponse:
+    """Read a note's full content by id, or look it up by (partial) title."""
+    from sqlalchemy import select
+    from plugins.notes.backend.models import PluginNote
+    from plugins.notes.backend.service import get_note
+    from core.database.session import async_session
+
+    raw_id = args.get("note_id")
+    title = str(args.get("title") or "").strip()
+    notes: list = []
+    async with async_session() as db:
+        if raw_id not in (None, ""):
+            try:
+                note_id = int(raw_id)
+            except (TypeError, ValueError):
+                return _err("note_id 必须是整数")
+            note = await get_note(db, user_id, note_id)
+            if not note or note.is_folder:
+                return _err(f"笔记 #{note_id} 不存在")
+            notes = [note]
+        elif title:
+            rows = await db.execute(
+                select(PluginNote)
+                .where(
+                    PluginNote.user_id == user_id,
+                    PluginNote.is_folder == 0,
+                    PluginNote.title.ilike(f"%{title}%"),
+                )
+                .order_by(PluginNote.updated_at.desc())
+                .limit(10)
+            )
+            notes = list(rows.scalars().all())
+            if not notes:
+                return _err(f"没有找到标题包含「{title}」的笔记")
+        else:
+            return _err("请提供 note_id 或 title")
+
+    if len(notes) > 1:
+        lines = ["匹配到多篇笔记，请用 note_id 指定具体一篇："]
+        for n in notes:
+            stamp = n.updated_at.strftime("%m-%d %H:%M") if n.updated_at else ""
+            lines.append(f"#{n.id} 《{n.title or '无标题'}》 {stamp}".rstrip())
+        return _ok("\n".join(lines))
+
+    note = notes[0]
+    content = note.content or ""
+    body = content[:40000]
+    lines = [f"#{note.id} 《{note.title or '无标题'}》", "", body]
+    if len(content) > 40000:
+        lines.append("")
+        lines.append("（内容过长，已截断为前 40000 字）")
+    return _ok("\n".join(lines))
+
+
 async def note_update(user_id: int, args: dict) -> MCPCallResponse:
     from plugins.notes.backend.schemas import NoteUpdate
     from plugins.notes.backend.service import update_note
@@ -754,11 +837,26 @@ TOOLS = [
         event_delete,
     ),
     (
-        MCPTool(name="note_update", description="修改笔记的标题、正文、父目录或图标。",
+        MCPTool(name="note_list", description="列出最近的笔记（含笔记 ID 和摘要）。需要查看/整理/优化笔记但不记得 ID 时先调用它。",
+                inputSchema={"type": "object", "properties": {
+                    "limit": {"type": "integer", "description": "返回条数，默认 20"},
+                }}),
+        note_list,
+    ),
+    (
+        MCPTool(name="note_get", description="读取一篇笔记的完整正文。用 note_id（推荐，先通过 note_list/search_notes 获取）或 title 查找。优化笔记前必须先调用它拿到全文。",
+                inputSchema={"type": "object", "properties": {
+                    "note_id": {"type": "integer", "description": "笔记 ID"},
+                    "title": {"type": "string", "description": "标题（可部分匹配），不确定 ID 时使用"},
+                }}),
+        note_get,
+    ),
+    (
+        MCPTool(name="note_update", description="修改笔记的标题或正文（content 为完整替换，不是追加）。优化笔记时：先 note_get 读全文，改写后把完整新正文用本工具写回。",
                 inputSchema={"type": "object", "properties": {
                     "note_id": {"type": "integer"},
                     "title": {"type": "string"},
-                    "content": {"type": "string"},
+                    "content": {"type": "string", "description": "完整的新正文（Markdown）"},
                     "parent_id": {"type": "integer"},
                     "icon": {"type": "string"},
                     "sort_order": {"type": "integer"},

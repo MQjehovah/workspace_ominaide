@@ -109,10 +109,10 @@ async def search_notes_tool(user_id: int, args: dict) -> MCPCallResponse:
             notes = await notes_service.search_notes(db, user_id, query)
         if not notes:
             return _ok(f"没有找到包含「{query}」的笔记。")
-        lines = [f"找到 {len(notes)} 条："]
-        for n in notes[:5]:
+        lines = [f"找到 {len(notes)} 条（需要全文请调用 note_get）："]
+        for n in notes[:8]:
             snippet = " ".join((n.content or "").split())[:100]
-            lines.append(f"- 《{n.title}》{('：' + snippet) if snippet else ''}")
+            lines.append(f"- #{n.id} 《{n.title}》{('：' + snippet) if snippet else ''}")
         return _ok("\n".join(lines))
     except Exception as e:
         return _err(f"搜索失败: {e}")
