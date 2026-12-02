@@ -12,29 +12,66 @@
       </span>
       <span class="canvas-board-hint">流程图 · 脑图 · 手写</span>
       <span class="canvas-board-actions">
-        <button type="button" class="cb-btn" @click="generateMindMap">脑图</button>
-        <button type="button" class="cb-btn" @click="clearBoard">清空</button>
+        <button type="button" class="cb-btn" :disabled="!boardReady" :title="boardReady ? '' : '画布加载中'" @click="generateMindMap">脑图</button>
+        <button type="button" class="cb-btn" :disabled="!boardReady" :title="boardReady ? '' : '画布加载中'" @click="clearBoard">清空</button>
         <button type="button" class="cb-btn danger" @click="removeBoard">删除</button>
       </span>
     </div>
     <div class="canvas-board-body">
-      <Suspense>
-        <component :is="ExcalidrawBoard" ref="boardRef" :model-value="data" @update:model-value="onUpdate" />
-        <template #fallback>
-          <div class="canvas-board-loading">正在加载画布…</div>
-        </template>
-      </Suspense>
+      <component
+        v-if="!loadError"
+        :is="ExcalidrawBoard"
+        :key="boardKey"
+        ref="boardRef"
+        :model-value="data"
+        @update:model-value="onUpdate"
+        @ready="boardReady = true"
+      />
+      <div v-else class="canvas-board-error">
+        <div class="canvas-board-error-title">画布加载失败</div>
+        <div class="canvas-board-error-text">{{ loadError }}</div>
+        <button type="button" class="cb-btn" @click="retryLoad">重试</button>
+      </div>
     </div>
   </node-view-wrapper>
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, ref, watch } from 'vue'
+import { defineAsyncComponent, onErrorCaptured, ref, watch } from 'vue'
 import { NodeViewWrapper, nodeViewProps } from '@tiptap/vue-3'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const props = defineProps(nodeViewProps)
-const ExcalidrawBoard = defineAsyncComponent(() => import('./ExcalidrawBoard.vue'))
+
+const CanvasLoading = {
+  template: '<div class="canvas-board-loading"><span class="canvas-board-spinner"></span>正在加载画布（首次约 3MB）…</div>',
+}
+
+const loadError = ref('')
+const boardKey = ref(0)
+const boardReady = ref(false)
+
+const ExcalidrawBoard = defineAsyncComponent({
+  loader: () => import('./ExcalidrawBoard.vue'),
+  loadingComponent: CanvasLoading,
+  delay: 0,
+  timeout: 15000,
+  onError(error, _retry, fail) {
+    loadError.value = String((error as any)?.message || error || '未知错误')
+    fail()
+  },
+})
+
+onErrorCaptured((error) => {
+  loadError.value = String((error as any)?.message || error || '未知错误')
+  return false
+})
+
+function retryLoad(): void {
+  loadError.value = ''
+  boardReady.value = false
+  boardKey.value += 1
+}
 
 const data = ref(String(props.node?.attrs?.data || '{"elements":[]}'))
 const boardRef = ref<any>(null)
@@ -162,6 +199,27 @@ function generateMindMap(): void {
   color: #94a3b8;
   font-size: 13px;
 }
+.cb-btn:disabled { opacity: .45; cursor: not-allowed; }
+.canvas-board-spinner {
+  width: 14px; height: 14px; margin-right: 8px;
+  border: 2px solid #c7d2fe; border-top-color: #6366f1;
+  border-radius: 50%; display: inline-block;
+  animation: cb-spin .8s linear infinite;
+}
+@keyframes cb-spin { to { transform: rotate(360deg); } }
+.canvas-board-error {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+.canvas-board-error-title { font-size: 13px; font-weight: 600; }
+.canvas-board-error-text { font-size: 12px; color: #7f1d1d; word-break: break-all; text-align: center; max-width: 520px; }
 @media (max-width: 768px) {
   .canvas-board-body { height: 62vh; }
   .canvas-board-hint { display: none; }

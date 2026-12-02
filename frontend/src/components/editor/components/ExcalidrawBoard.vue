@@ -10,7 +10,7 @@ import { Excalidraw, convertToExcalidrawElements } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 
 const props = defineProps<{ modelValue: string }>()
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; ready: [] }>()
 
 const host = ref<HTMLElement | null>(null)
 let root: Root | null = null
@@ -74,6 +74,7 @@ onMounted(() => {
     excalidrawAPI: (instance: any) => {
       api = instance
       ready = true
+      emit('ready')
     },
     onChange: (elements: any[], appState: any) => emitChange(elements, appState),
     UIOptions: {

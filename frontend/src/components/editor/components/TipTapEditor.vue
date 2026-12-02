@@ -38,7 +38,7 @@
       <button class="tb-btn" @click="handleImageUpload" title="插入图片"><ImageIcon :size="16" /></button>
       <button class="tb-btn" @click="handleAttachmentUpload" title="插入附件"><Paperclip :size="16" /></button>
       <button class="tb-btn" @click="editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()" title="插入表格"><TableIcon :size="16" /></button>
-      <button class="tb-btn" @click="insertCanvas" title="画布（流程图 / 脑图 / 手写）"><PenTool :size="16" /></button>
+      <button class="tb-btn" @click="insertCanvas" @mouseenter="preloadCanvasBoard" @focus="preloadCanvasBoard" title="画布（流程图 / 脑图 / 手写）"><PenTool :size="16" /></button>
       <button class="tb-btn" @click="insertMermaid" title="插入图表"><Workflow :size="16" /></button>
       <button class="tb-btn" @click="openCitationPicker" title="引用知识库"><Library :size="16" /></button>
 
@@ -559,6 +559,7 @@ import FootnoteBlockView from './FootnoteBlockView.vue'
 import { Attachment, Callout, Citation, CITATION_META, IndentBlock, Toggle } from './editorExt'
 import { MathBlock, MathInline } from './editorMath'
 import { CanvasBoard, EMPTY_CANVAS } from './editorCanvas'
+import { preloadCanvasBoard } from './canvasPreload'
 import { FootnoteItem, FootnoteRef, Footnotes } from './editorFootnotes'
 import {
   createHeadingSlugger, extractHeadingSection, extractHeadings, findWikiSuggestionMatch,
