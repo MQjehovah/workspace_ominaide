@@ -38,6 +38,7 @@
       <button class="tb-btn" @click="handleImageUpload" title="插入图片"><ImageIcon :size="16" /></button>
       <button class="tb-btn" @click="handleAttachmentUpload" title="插入附件"><Paperclip :size="16" /></button>
       <button class="tb-btn" @click="editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()" title="插入表格"><TableIcon :size="16" /></button>
+      <button class="tb-btn" @click="insertCanvas" title="画布（流程图 / 脑图 / 手写）"><PenTool :size="16" /></button>
       <button class="tb-btn" @click="insertMermaid" title="插入图表"><Workflow :size="16" /></button>
       <button class="tb-btn" @click="openCitationPicker" title="引用知识库"><Library :size="16" /></button>
 
@@ -557,6 +558,7 @@ import FootnoteItemView from './FootnoteItemView.vue'
 import FootnoteBlockView from './FootnoteBlockView.vue'
 import { Attachment, Callout, Citation, CITATION_META, IndentBlock, Toggle } from './editorExt'
 import { MathBlock, MathInline } from './editorMath'
+import { CanvasBoard, EMPTY_CANVAS } from './editorCanvas'
 import { FootnoteItem, FootnoteRef, Footnotes } from './editorFootnotes'
 import {
   createHeadingSlugger, extractHeadingSection, extractHeadings, findWikiSuggestionMatch,
@@ -600,7 +602,7 @@ import type { Editor } from '@tiptap/core'
 import {
   Bold, Italic, Underline as UnderlineIcon, Strikethrough, Highlighter, Code, Link as LinkIcon,
   List, ListOrdered, ListChecks, Quote, SquareCode, AlignLeft, AlignCenter, AlignRight,
-  Image as ImageIcon, Table as TableIcon, Workflow, Undo2, Redo2, Plus, Trash2, Copy,
+  Image as ImageIcon, Table as TableIcon, Workflow, Undo2, Redo2, Plus, Trash2, Copy, PenTool,
   ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Pilcrow, GripVertical, Heading1, Heading2, Heading3, Eraser,
   Settings2, Keyboard, FileText, BetweenHorizontalEnd, Search, ChevronUp, ChevronDown, X, Sparkles, Paperclip,
   Combine, Split, IndentIncrease, IndentDecrease, WandSparkles, Library, FileSearch, WholeWord, PaintBucket,
@@ -1311,6 +1313,7 @@ const SLASH_ITEMS: SlashItem[] = [
   } },
   { title: '图片', desc: '上传或插入图片', icon: '▧', keywords: ['image', 'img', '图片', '照片'], action: (e, r) => { e.chain().focus().deleteRange(r).run(); handleImageUpload() } },
   { title: '附件', desc: '上传文件附件卡片', icon: '📎', keywords: ['attachment', 'file', '附件', '文件'], action: (e, r) => { e.chain().focus().deleteRange(r).run(); handleAttachmentUpload() } },
+  { title: '画布', desc: '流程图 / 脑图 / 手写白板', icon: '✎', keywords: ['canvas', 'draw', 'whiteboard', 'excalidraw', '画布', '流程图', '脑图', '手写', '白板'], action: (e, r) => { e.chain().focus().deleteRange(r).insertContent({ type: 'canvasBoard' }).run() } },
   { title: '图表', desc: 'Mermaid 流程图/时序图', icon: '◈', keywords: ['mermaid', 'chart', 'diagram', '图表', '流程图'], action: (e, r) => { e.chain().focus().deleteRange(r).run(); insertMermaid() } },
   { title: '引用知识库', desc: '检索笔记/知识库并插入引用卡片', icon: '📚', keywords: ['citation', 'cite', 'quote', '引用', '知识库', '检索', '卡片'], action: (e, r) => { e.chain().focus().deleteRange(r).run(); openCitationPicker() } },
   { title: 'AI 续写', desc: '根据光标前文继续写作', icon: '✨', keywords: ['ai', 'continue', '续写', '生成', '写作'], action: (e, r) => { void aiContinue(e, r) } },
@@ -2736,6 +2739,7 @@ const editor = useEditor({
     Attachment.extend({ addNodeView() { return VueNodeViewRenderer(AttachmentNodeView) } }),
     MathInline.extend({ addNodeView() { return VueNodeViewRenderer(MathNodeView) } }),
     MathBlock.extend({ addNodeView() { return VueNodeViewRenderer(MathNodeView) } }),
+    CanvasBoard,
     FootnoteRef,
     Footnotes.extend({ addNodeView() { return VueNodeViewRenderer(FootnoteBlockView) } }),
     FootnoteItem.extend({ addNodeView() { return VueNodeViewRenderer(FootnoteItemView) } }),
@@ -3763,6 +3767,13 @@ function handleAttachmentUpload() {
     Array.from(files).forEach(file => void insertAttachmentFile(file))
   }
   input.click()
+}
+
+function insertCanvas() {
+  editor.value?.chain().focus().insertContent({
+    type: 'canvasBoard',
+    attrs: { data: EMPTY_CANVAS },
+  }).run()
 }
 
 function insertMermaid() {
