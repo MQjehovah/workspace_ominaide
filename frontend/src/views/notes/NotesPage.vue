@@ -122,6 +122,7 @@
             <el-button text :icon="ChatDotRound" @click="commentsOpen = true">评论</el-button>
             <el-button text :icon="Clock" @click="openHistory">历史</el-button>
             <el-button text :icon="Download" @click="exportMarkdown">导出</el-button>
+            <el-button text :icon="Share" @click="openShare">分享</el-button>
             <el-button type="primary" @click="saveNote">保存</el-button>
             <el-dropdown trigger="click" @command="(cmd: string) => handleMoreCommand(cmd, true)">
               <el-button text :icon="MoreFilled" />
@@ -129,6 +130,7 @@
                 <el-dropdown-menu>
                   <el-dropdown-item command="rag-ask" :icon="ChatDotRound">知识库问答</el-dropdown-item>
                   <el-dropdown-item command="rag-search" :icon="Search">语义搜索</el-dropdown-item>
+                  <el-dropdown-item command="share" :icon="Share">分享笔记</el-dropdown-item>
                   <el-dropdown-item command="delete" :icon="Delete" divided>删除笔记</el-dropdown-item>
                 </el-dropdown-menu>
               </template>
@@ -205,6 +207,40 @@
       </div>
     </el-drawer>
 
+    <el-dialog v-model="shareOpen" title="分享笔记" width="520px" class="share-dialog">
+      <div v-loading="shareLoading" class="share-dialog-body">
+        <template v-if="shareInfo?.token">
+          <div class="share-dialog-tip">任何拿到链接的人都可以只读查看这篇笔记，无需登录。</div>
+          <div class="share-link-row">
+            <el-input :model-value="shareLink" readonly />
+            <el-button type="primary" :icon="Link" @click="copyShareLink">复制</el-button>
+          </div>
+          <div class="share-dialog-meta">
+            <span v-if="shareInfo.views">{{ shareInfo.views }} 次浏览</span>
+            <span v-if="shareInfo.expires_at">{{ fmtDate(shareInfo.expires_at) }} 过期</span>
+            <span v-else>永久有效</span>
+          </div>
+          <div class="share-dialog-actions">
+            <el-button type="danger" plain @click="revokeShare">取消分享</el-button>
+          </div>
+        </template>
+        <template v-else>
+          <div class="share-dialog-tip">生成一个公开只读链接，任何人打开都能查看这篇笔记。</div>
+          <div class="share-expiry-row">
+            <span class="share-expiry-label">有效期</span>
+            <el-radio-group v-model="shareExpiry" size="small">
+              <el-radio-button :value="0">永久</el-radio-button>
+              <el-radio-button :value="7">7 天</el-radio-button>
+              <el-radio-button :value="30">30 天</el-radio-button>
+            </el-radio-group>
+          </div>
+          <el-button type="primary" :loading="shareCreating" style="width:100%" @click="createShare">
+            创建分享链接
+          </el-button>
+        </template>
+      </div>
+    </el-dialog>
+
     <el-dialog v-model="urlOpen" title="从网页导入" width="520px">
       <el-input v-model="urlInput" placeholder="https://example.com/article" clearable />
       <div style="color:#909399;font-size:12px;margin-top:8px">
@@ -250,7 +286,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ChatDotRound, Clock, Delete, Download, FolderAdd, Link, Menu, MoreFilled, Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
+import { ChatDotRound, Clock, Delete, Download, FolderAdd, Link, Menu, MoreFilled, Plus, Refresh, Search, Share, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import client from '@/api/client'
 import { formatBackendDate } from '@/utils/date'
@@ -269,6 +305,92 @@ const currentId = ref<number | null>(null)
 // ---- Favorites (server-side, shared by web / desktop / mobile) ----
 const FAVORITES_KEY = 'notes_favorites'
 const favorites = ref<number[]>([])
+
+// ---- Share links ----
+const shareOpen = ref(false)
+const shareLoading = ref(false)
+const shareCreating = ref(false)
+const shareExpiry = ref(0)
+const shareInfo = ref<any>(null)
+
+function shareUrlOf(token: string): string {
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '')
+  return `${window.location.origin}${base}/share/${token}`
+}
+
+const shareLink = computed(() => (shareInfo.value?.token ? shareUrlOf(shareInfo.value.token) : ''))
+
+async function loadShare(): Promise<void> {
+  if (!currentId.value) return
+  shareLoading.value = true
+  try {
+    const res = await client.get(`/plugins/notes/${currentId.value}/share`)
+    shareInfo.value = res.data?.shared ? res.data : null
+  } catch {
+    shareInfo.value = null
+  } finally {
+    shareLoading.value = false
+  }
+}
+
+async function openShare(): Promise<void> {
+  if (!currentId.value) {
+    ElMessage.warning('请先打开一篇笔记')
+    return
+  }
+  shareOpen.value = true
+  shareExpiry.value = 0
+  await loadShare()
+}
+
+async function createShare(): Promise<void> {
+  if (!currentId.value) return
+  shareCreating.value = true
+  try {
+    const res = await client.post(`/plugins/notes/${currentId.value}/share`, {
+      expires_days: shareExpiry.value || null,
+    })
+    shareInfo.value = { shared: true, ...(res.data || {}) }
+    ElMessage.success('分享链接已创建')
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.detail || '创建分享链接失败')
+  } finally {
+    shareCreating.value = false
+  }
+}
+
+async function revokeShare(): Promise<void> {
+  if (!currentId.value) return
+  try {
+    await ElMessageBox.confirm('取消分享后，原链接会立即失效。', '取消分享', {
+      type: 'warning', confirmButtonText: '取消分享', cancelButtonText: '返回',
+    })
+    await client.delete(`/plugins/notes/${currentId.value}/share`)
+    shareInfo.value = null
+    ElMessage.success('已取消分享')
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error('操作失败')
+  }
+}
+
+async function copyShareLink(): Promise<void> {
+  if (!shareLink.value) return
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(shareLink.value)
+    } else {
+      const input = document.createElement('textarea')
+      input.value = shareLink.value
+      document.body.appendChild(input)
+      input.select()
+      document.execCommand('copy')
+      document.body.removeChild(input)
+    }
+    ElMessage.success('链接已复制')
+  } catch {
+    ElMessage.error('复制失败，请手动选择复制')
+  }
+}
 
 async function loadFavorites(): Promise<void> {
   try {
@@ -707,6 +829,8 @@ async function handleMoreCommand(cmd: string, inEditor = false) {
     openRag('ask')
   } else if (cmd === 'rag-search') {
     openRag('search')
+  } else if (cmd === 'share') {
+    await openShare()
   } else if (cmd === 'delete' && inEditor) {
     await deleteNote()
   }
@@ -841,6 +965,14 @@ onUnmounted(() => {
 @keyframes note-spin { to { transform: rotate(360deg); } }
 .notes-empty { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: #fff; border: 1px solid #e5eaf1; border-radius: 14px; }
 .hidden-file { display: none; }
+.share-dialog-body { min-height: 120px; display: flex; flex-direction: column; gap: 12px; }
+.share-dialog-tip { font-size: 12.5px; color: #64748b; line-height: 1.7; }
+.share-link-row { display: flex; gap: 8px; }
+.share-link-row :deep(.el-input) { flex: 1; }
+.share-dialog-meta { display: flex; gap: 10px; font-size: 11.5px; color: #94a3b8; }
+.share-dialog-actions { display: flex; justify-content: flex-end; }
+.share-expiry-row { display: flex; align-items: center; gap: 10px; }
+.share-expiry-label { font-size: 12.5px; color: #64748b; }
 .rag-panel { display: flex; flex-direction: column; gap: 12px; }
 .rag-answer {
   line-height: 1.75;
@@ -901,7 +1033,7 @@ onUnmounted(() => {
   .note-actions .el-button span { display: none; }
 }
 @media (max-width: 768px) {
-  .notes-page { height: calc(100vh - var(--header-height) - 20px); }
+  .notes-page { height: calc(100dvh - var(--header-height)); }
   .notes-topbar {
     height: auto; flex: 0 0 auto; padding: 10px 12px;
     flex-wrap: wrap; gap: 8px; align-items: center;
@@ -911,10 +1043,11 @@ onUnmounted(() => {
   .notes-list-toggle { display: inline-flex; }
   .notes-actions { gap: 4px; flex: 1 1 auto; justify-content: flex-end; }
   .notes-actions .el-button { padding: 6px; }
-  .notes-body { padding: 10px; gap: 0; position: relative; }
+  .notes-body { padding: 8px; gap: 0; position: relative; }
   .notes-sidebar {
     position: fixed; left: 0; top: 0; bottom: 0; z-index: 2200;
-    width: 84vw; max-width: 320px; flex-basis: auto;
+    width: 88vw; max-width: 340px; flex-basis: auto;
+    padding-top: env(safe-area-inset-top);
     border-radius: 0; transform: translateX(-100%);
     transition: transform .2s ease;
   }
@@ -923,8 +1056,22 @@ onUnmounted(() => {
     position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 2199;
   }
   .notes-main, .notes-empty { border-radius: 12px; }
-  .note-head { padding: 12px; gap: 8px; }
-  .title-input :deep(.el-input__inner) { font-size: 20px; }
-  .note-editor-shell { padding: 0 10px 8px; }
+  .notes-topbar {
+    position: sticky; top: 0; z-index: 30;
+    background: rgba(247, 249, 252, .92);
+    backdrop-filter: blur(12px);
+  }
+  .note-head { padding: 10px 10px 8px; gap: 8px; }
+  .title-input :deep(.el-input__inner) { font-size: 21px; }
+  .note-actions {
+    width: 100%; flex-wrap: nowrap; overflow-x: auto;
+    justify-content: flex-start; scrollbar-width: none;
+    padding: 2px 0 0;
+  }
+  .note-actions::-webkit-scrollbar { display: none; }
+  .note-actions .el-button { flex: 0 0 auto; }
+  .note-editor-shell { padding: 0 8px calc(6px + env(safe-area-inset-bottom)); }
+  .share-link-row { flex-direction: column; }
+  .share-link-row .el-button { width: 100%; }
 }
 </style>

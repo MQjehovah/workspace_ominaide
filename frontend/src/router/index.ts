@@ -9,6 +9,12 @@ const router = createRouter({
       component: () => import('@/views/Login.vue')
     },
     {
+      path: '/share/:token',
+      name: 'SharedNote',
+      meta: { public: true, title: '笔记分享' },
+      component: () => import('@/views/SharedNote.vue')
+    },
+    {
       path: '/',
       component: () => import('@/core/layout/CoreLayout.vue'),
       meta: { requiresAuth: true },

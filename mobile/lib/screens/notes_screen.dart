@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/api_service.dart';
@@ -688,6 +689,89 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     return int.tryParse('$id');
   }
 
+  Future<void> _shareNote() async {
+    final id = _noteId;
+    if (id == null) return;
+    try {
+      final res = await ApiService().post('/plugins/notes/$id/share', {});
+      if (!mounted) return;
+      if (res.statusCode != 200) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('分享失败: ${res.statusCode}')),
+        );
+        return;
+      }
+      final data = ApiService().decodeJson(res);
+      final token = data['token'];
+      if (token is! String || token.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('分享链接无效')),
+        );
+        return;
+      }
+      final url = '${ApiService().baseUrl}/share/$token';
+      await Clipboard.setData(ClipboardData(text: url));
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('分享链接'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('链接已复制到剪贴板。任何拿到链接的人都可以只读查看这篇笔记。',
+                  style: TextStyle(fontSize: 13)),
+              const SizedBox(height: 12),
+              SelectableText(url, style: const TextStyle(fontSize: 12.5)),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: url));
+                Navigator.pop(c);
+              },
+              child: const Text('复制'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(c);
+                _revokeShare(id);
+              },
+              child: const Text('取消分享', style: TextStyle(color: Colors.red)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('分享失败: $e')),
+      );
+    }
+  }
+
+  Future<void> _revokeShare(int id) async {
+    try {
+      final res = await ApiService().delete('/plugins/notes/$id/share');
+      if (!mounted) return;
+      final ok = res.statusCode == 200;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ok ? '已取消分享' : '操作失败: ${res.statusCode}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('操作失败: $e')),
+      );
+    }
+  }
+
   Future<void> _showMore() async {
     final palette = AppPalette.of(context);
     await showModalBottomSheet<void>(
@@ -698,6 +782,15 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              leading: Icon(Icons.share_outlined, color: palette.primary),
+              title: const Text('分享笔记'),
+              subtitle: const Text('生成公开只读链接，复制到剪贴板'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _shareNote();
+              },
+            ),
             ListTile(
               leading: Icon(Icons.history, color: palette.primary),
               title: const Text('版本历史'),

@@ -84,3 +84,17 @@ class NoteFavorite(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "note_id", name="uq_note_favorite"),
     )
+
+
+class NoteShare(Base):
+    """Public read-only share link for a note."""
+    __tablename__ = "plugin_note_shares"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    note_id = Column(Integer, ForeignKey("plugin_notes.id"), nullable=False, unique=True, index=True)
+    token = Column(String(64), nullable=False, unique=True, index=True)
+    created_at = Column(DateTime, server_default=func.now())
+    expires_at = Column(DateTime, nullable=True)
+    revoked = Column(Integer, nullable=False, default=0)
+    views = Column(Integer, nullable=False, default=0)

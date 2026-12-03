@@ -230,10 +230,11 @@ async def delete_note(db: AsyncSession, user_id: int, note_id: int):
         frontier = [c.id for c in rows]
         all_ids.extend(frontier)
 
-    from plugins.notes.backend.models import NoteFavorite, NoteVersion
+    from plugins.notes.backend.models import NoteFavorite, NoteShare, NoteVersion
     from sqlalchemy import delete as _delete
     await db.execute(_delete(NoteVersion).where(NoteVersion.note_id.in_(all_ids)))
     await db.execute(_delete(NoteFavorite).where(NoteFavorite.note_id.in_(all_ids)))
+    await db.execute(_delete(NoteShare).where(NoteShare.note_id.in_(all_ids)))
     await delete_note_rag(db, all_ids)
     # Delete deepest children first: the self-referential FK has no ON DELETE
     # CASCADE, so removing a parent before its children violates the constraint.

@@ -1,3 +1,6 @@
+import secrets
+from datetime import datetime, timedelta
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pathlib import Path
 from pydantic import BaseModel
@@ -48,6 +51,20 @@ class RagReindexRequest(BaseModel):
 
 class FavoriteRequest(BaseModel):
     favorite: bool = True
+
+
+class ShareRequest(BaseModel):
+    expires_days: int | None = None
+
+
+def _share_out(row) -> dict:
+    return {
+        "token": row.token,
+        "path": f"/share/{row.token}",
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+        "views": row.views or 0,
+    }
 
 
 class ImportLibraryRequest(BaseModel):
@@ -354,6 +371,116 @@ async def set_favorite(
         await db.delete(row)
     await db.commit()
     return {"note_id": note_id, "favorite": bool(req.favorite)}
+
+
+@router.post("/{note_id}/share")
+async def create_share(
+    note_id: int,
+    req: ShareRequest,
+    user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create (or return) a public read-only share link for a note."""
+    from plugins.notes.backend.models import NoteShare, PluginNote
+
+    note = await db.get(PluginNote, note_id)
+    if not note or note.user_id != user["id"] or note.is_folder:
+        raise HTTPException(status_code=404, detail="Note not found")
+    now = datetime.utcnow()
+    row = (
+        await db.execute(select(NoteShare).where(NoteShare.note_id == note_id))
+    ).scalar_one_or_none()
+    if row is not None and not row.revoked and (row.expires_at is None or row.expires_at > now):
+        return _share_out(row)
+    if row is not None:
+        await db.delete(row)
+        await db.flush()
+    days = req.expires_days
+    expires_at = now + timedelta(days=days) if days and days > 0 else None
+    row = NoteShare(
+        user_id=user["id"],
+        note_id=note_id,
+        token=secrets.token_urlsafe(18),
+        expires_at=expires_at,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _share_out(row)
+
+
+@router.get("/{note_id}/share")
+async def get_share(
+    note_id: int,
+    user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from plugins.notes.backend.models import NoteShare
+
+    row = (
+        await db.execute(
+            select(NoteShare).where(
+                NoteShare.note_id == note_id,
+                NoteShare.user_id == user["id"],
+            )
+        )
+    ).scalar_one_or_none()
+    now = datetime.utcnow()
+    if row is None or row.revoked or (row.expires_at is not None and row.expires_at <= now):
+        return {"shared": False}
+    return {"shared": True, **_share_out(row)}
+
+
+@router.delete("/{note_id}/share")
+async def revoke_share(
+    note_id: int,
+    user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from plugins.notes.backend.models import NoteShare
+
+    row = (
+        await db.execute(
+            select(NoteShare).where(
+                NoteShare.note_id == note_id,
+                NoteShare.user_id == user["id"],
+            )
+        )
+    ).scalar_one_or_none()
+    if row is not None:
+        await db.delete(row)
+        await db.commit()
+    return {"shared": False}
+
+
+@router.get("/shared/{token}")
+async def get_shared_note(token: str, db: AsyncSession = Depends(get_db)):
+    """Public read-only note payload for a share link (no authentication)."""
+    from plugins.notes.backend.content_text import note_content_to_text
+    from plugins.notes.backend.models import NoteShare, PluginNote
+
+    row = (
+        await db.execute(
+            select(NoteShare).where(NoteShare.token == token, NoteShare.revoked == 0)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="分享链接不存在或已失效")
+    now = datetime.utcnow()
+    if row.expires_at is not None and row.expires_at <= now:
+        raise HTTPException(status_code=404, detail="分享链接已过期")
+    note = await db.get(PluginNote, row.note_id)
+    if note is None or note.user_id != row.user_id or note.is_folder:
+        raise HTTPException(status_code=404, detail="笔记不存在")
+    row.views = (row.views or 0) + 1
+    await db.commit()
+    return {
+        "title": note.title or "无标题",
+        "content": note_content_to_text(note.content),
+        "updated_at": note.updated_at.isoformat() if note.updated_at else None,
+        "views": row.views,
+        "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+    }
 
 
 @router.get("/{note_id}", response_model=NoteResponse)

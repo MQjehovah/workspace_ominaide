@@ -9,7 +9,7 @@ import { createElement } from 'react'
 import { Excalidraw, convertToExcalidrawElements } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 
-const props = defineProps<{ modelValue: string }>()
+const props = defineProps<{ modelValue: string; readonly?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; ready: [] }>()
 
 const host = ref<HTMLElement | null>(null)
@@ -47,7 +47,7 @@ function serialize(elements: any[], appState: any): string {
 }
 
 function emitChange(elements: any[], appState: any): void {
-  if (applyingExternal || !ready) return
+  if (applyingExternal || !ready || props.readonly) return
   const json = serialize(elements, appState)
   if (json === lastEmitted) return
   lastEmitted = json
@@ -71,13 +71,14 @@ onMounted(() => {
       scrollToContent: scene.elements.length > 0,
     },
     langCode: 'zh-CN',
+    viewModeEnabled: !!props.readonly,
     excalidrawAPI: (instance: any) => {
       api = instance
       ready = true
       emit('ready')
     },
     onChange: (elements: any[], appState: any) => emitChange(elements, appState),
-    UIOptions: {
+    UIOptions: props.readonly ? {} : {
       canvasActions: {
         loadScene: false,
         saveToActiveFile: false,
