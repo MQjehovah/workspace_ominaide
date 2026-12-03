@@ -21,6 +21,7 @@ class NotesScreen extends StatefulWidget {
 class _NotesScreenState extends State<NotesScreen> {
   List<Map<String, dynamic>> _notes = [];
   final Set<int> _collapsed = {};
+  final Set<int> _favorites = {};
   bool _loading = true;
   String? _error;
 
@@ -40,6 +41,7 @@ class _NotesScreenState extends State<NotesScreen> {
       if (res.statusCode == 200) {
         final data = ApiService().decodeJson(res);
         _notes = data is List ? _flattenTree(data) : [];
+        await _loadFavorites();
       } else {
         _error = '服务器错误: ${res.statusCode}';
       }
@@ -48,6 +50,55 @@ class _NotesScreenState extends State<NotesScreen> {
     }
     if (!mounted) return;
     setState(() => _loading = false);
+  }
+
+  Future<void> _loadFavorites() async {
+    try {
+      final res = await ApiService().get('/plugins/notes/favorites');
+      if (res.statusCode != 200) return;
+      final data = ApiService().decodeJson(res);
+      final ids = (data is Map ? data['ids'] : null) as List?;
+      final parsed = <int>{};
+      for (final value in ids ?? const []) {
+        final id = int.tryParse('$value');
+        if (id != null) parsed.add(id);
+      }
+      _favorites
+        ..clear()
+        ..addAll(parsed);
+    } catch (_) {
+      // Keep the previous favorites when the network fails.
+    }
+  }
+
+  Future<void> _toggleFavorite(int id) async {
+    final next = !_favorites.contains(id);
+    setState(() {
+      if (next) {
+        _favorites.add(id);
+      } else {
+        _favorites.remove(id);
+      }
+    });
+    try {
+      final res = await ApiService()
+          .post('/plugins/notes/$id/favorite', {'favorite': next});
+      if (res.statusCode != 200) {
+        throw Exception('${res.statusCode}');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (next) {
+          _favorites.remove(id);
+        } else {
+          _favorites.add(id);
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('收藏失败: $e')),
+      );
+    }
   }
 
   List<Map<String, dynamic>> _flattenTree(List<dynamic> tree, {int depth = 0}) {
@@ -382,12 +433,113 @@ class _NotesScreenState extends State<NotesScreen> {
     return _notes.where((note) => !hiddenByAncestor(note)).toList();
   }
 
+  Widget _favoritesHeader(
+    List<Map<String, dynamic>> favorites,
+    AppPalette palette,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: 8),
+          child: Row(
+            children: [
+              const Icon(Icons.star_rounded,
+                  size: 16, color: Color(0xFFF5A623)),
+              const SizedBox(width: 6),
+              Text(
+                '收藏',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: palette.muted,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${favorites.length}',
+                style: TextStyle(fontSize: 11, color: palette.muted),
+              ),
+            ],
+          ),
+        ),
+        ...favorites.map((note) {
+          final id = _noteId(note);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: AppCard(
+              padding: EdgeInsets.zero,
+              onTap: () => _openNote(note),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.star_rounded,
+                        size: 18, color: Color(0xFFF5A623)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        (note['title'] ?? '无标题').toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: palette.ink,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                          minWidth: 32, minHeight: 32),
+                      tooltip: '取消收藏',
+                      onPressed:
+                          id == null ? null : () => _toggleFavorite(id),
+                      icon: Icon(Icons.star_border_rounded,
+                          size: 19, color: palette.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 8),
+          child: Row(
+            children: [
+              Text(
+                '全部笔记',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: palette.muted,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${_notes.where((n) => !_isFolder(n)).length}',
+                style: TextStyle(fontSize: 11, color: palette.muted),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final visible = _visibleNotes;
     final folderCount = _notes.where(_isFolder).length;
     final noteCount = _notes.length - folderCount;
+    final favoriteNotes = _notes
+        .where((n) => !_isFolder(n) && _favorites.contains(_noteId(n)))
+        .toList();
     return Scaffold(
       backgroundColor: palette.background,
       body: SafeArea(
@@ -462,9 +614,16 @@ class _NotesScreenState extends State<NotesScreen> {
                                 physics: const AlwaysScrollableScrollPhysics(),
                                 padding:
                                     const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                                itemCount: visible.length,
-                                itemBuilder: (_, i) {
-                                  final note = visible[i];
+                                itemCount: visible.length +
+                                    (favoriteNotes.isNotEmpty ? 1 : 0),
+                                itemBuilder: (_, index) {
+                                  if (favoriteNotes.isNotEmpty && index == 0) {
+                                    return _favoritesHeader(
+                                        favoriteNotes, palette);
+                                  }
+                                  final note = visible[favoriteNotes.isNotEmpty
+                                      ? index - 1
+                                      : index];
                                   final depth = note['depth'] as int? ?? 0;
                                   final folder = _isFolder(note);
                                   final id = _noteId(note);
@@ -558,6 +717,35 @@ class _NotesScreenState extends State<NotesScreen> {
                                                     : Icons.expand_more_rounded,
                                                 size: 18,
                                                 color: palette.muted,
+                                              ),
+                                            if (!folder)
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                padding: EdgeInsets.zero,
+                                                constraints:
+                                                    const BoxConstraints(
+                                                        minWidth: 32,
+                                                        minHeight: 32),
+                                                tooltip: _favorites
+                                                        .contains(id)
+                                                    ? '取消收藏'
+                                                    : '收藏',
+                                                onPressed: id == null
+                                                    ? null
+                                                    : () =>
+                                                        _toggleFavorite(id),
+                                                icon: Icon(
+                                                  _favorites.contains(id)
+                                                      ? Icons.star_rounded
+                                                      : Icons
+                                                          .star_border_rounded,
+                                                  size: 19,
+                                                  color: _favorites
+                                                          .contains(id)
+                                                      ? const Color(0xFFF5A623)
+                                                      : palette.muted,
+                                                ),
                                               ),
                                             PopupMenuButton<String>(
                                               icon: Icon(
