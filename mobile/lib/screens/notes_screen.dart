@@ -871,6 +871,19 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     super.dispose();
   }
 
+  String get _previewMarkdown {
+    final text = _markdown.trim();
+    if (text.isEmpty) return '_空笔记_';
+    final canvasRe = RegExp(
+      r'```omniaide-canvas\s*\n[\s\S]*?\n```',
+      multiLine: true,
+    );
+    return text.replaceAllMapped(
+      canvasRe,
+      (_) => '> 🎨 **画布**（流程图 / 脑图 / 手写）\n>\n> 请在 Web 或桌面端查看和编辑此画布。',
+    );
+  }
+
   int? get _noteId {
     final id = widget.note['id'];
     if (id is int) return id;
@@ -1198,7 +1211,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                   padding: const EdgeInsets.all(16),
                   child: _preview
                       ? Markdown(
-                          data: _markdown.trim().isEmpty ? '_空笔记_' : _markdown,
+                          data: _previewMarkdown,
                           selectable: true,
                           padding: EdgeInsets.zero,
                           styleSheet: MarkdownStyleSheet(

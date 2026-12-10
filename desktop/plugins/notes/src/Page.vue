@@ -69,6 +69,7 @@
           <button class="save-btn" @click="openRag('search')" title="语义搜索笔记">搜索</button>
           <button class="save-btn" :disabled="!currentId" @click="exportMarkdown" title="导出为 Markdown">导出</button>
           <button class="save-btn" :disabled="!currentId" @click="openHistory" title="版本历史">历史</button>
+          <button class="save-btn" :disabled="!currentId" @click="openShare" title="生成公开分享链接">分享</button>
           <button class="save-btn" :disabled="!currentId" @click="doSave">保存 (Ctrl+S)</button>
           <button class="del-btn" @click="deleteNote">删除</button>
         </div>
@@ -79,6 +80,52 @@
     </div>
     <div class="empty-area" v-else>
       <p>选择或创建一篇笔记</p>
+    </div>
+
+    <div v-if="shareOpen" class="history-overlay" @click.self="shareOpen = false">
+      <div class="history-modal share-modal">
+        <div class="history-hd">
+          <span>分享笔记</span>
+          <button class="history-close" @click="shareOpen = false">✕</button>
+        </div>
+        <div v-if="shareLoading" class="share-loading">加载中…</div>
+        <div v-else class="share-body">
+          <template v-if="shareInfo?.token">
+            <p class="share-tip">任何拿到链接的人都可以只读查看这篇笔记，无需登录。</p>
+            <div class="share-link-row">
+              <input
+                class="share-input"
+                :value="shareLink"
+                readonly
+                @focus="($event.target as HTMLInputElement).select()"
+              />
+              <button class="save-btn" @click="copyShare">{{ shareCopied ? '已复制' : '复制' }}</button>
+            </div>
+            <div class="share-meta">
+              <span v-if="shareInfo.views">{{ shareInfo.views }} 次浏览</span>
+              <span v-if="shareInfo.expires_at">{{ fmtVersionTime(shareInfo.expires_at) }} 过期</span>
+              <span v-else>永久有效</span>
+            </div>
+            <div class="share-actions">
+              <button class="del-btn" @click="revokeShare">取消分享</button>
+            </div>
+          </template>
+          <template v-else>
+            <p class="share-tip">生成一个公开只读链接，任何人打开都能查看这篇笔记。</p>
+            <div class="share-expiry">
+              <span>有效期</span>
+              <select v-model.number="shareExpiry">
+                <option :value="0">永久</option>
+                <option :value="7">7 天</option>
+                <option :value="30">30 天</option>
+              </select>
+            </div>
+            <button class="save-btn share-create" :disabled="shareCreating" @click="createShare">
+              {{ shareCreating ? '创建中…' : '创建分享链接' }}
+            </button>
+          </template>
+        </div>
+      </div>
     </div>
 
     <div v-if="historyOpen" class="history-overlay" @click.self="historyOpen = false">
@@ -163,6 +210,94 @@ const saveStatus = ref('')
 let hideSaveTimer: any = null
 let suppressDirty = false
 const historyOpen = ref(false)
+
+// ---- Share links (same backend as web/mobile) ----
+const shareOpen = ref(false)
+const shareLoading = ref(false)
+const shareCreating = ref(false)
+const shareExpiry = ref(0)
+const shareInfo = ref<any>(null)
+const shareLink = ref('')
+const shareCopied = ref(false)
+let shareCopiedTimer: any = null
+
+async function getServerBase(): Promise<string> {
+  try {
+    const base = await window.mqbox?.config?.get('serverUrl')
+    return String(base || 'https://mqgeek.com/ominaide').replace(/\/$/, '')
+  } catch {
+    return 'https://mqgeek.com/ominaide'
+  }
+}
+
+async function loadShare(): Promise<void> {
+  if (!currentId.value) return
+  shareLoading.value = true
+  try {
+    const res = await window.mqbox?.api.get(`/plugins/notes/${currentId.value}/share`) || {}
+    shareInfo.value = res.shared ? res : null
+    if (res.token) shareLink.value = `${await getServerBase()}/share/${res.token}`
+    else shareLink.value = ''
+  } catch {
+    shareInfo.value = null
+  } finally {
+    shareLoading.value = false
+  }
+}
+
+async function openShare(): Promise<void> {
+  if (!currentId.value) return
+  shareOpen.value = true
+  shareExpiry.value = 0
+  shareCopied.value = false
+  await loadShare()
+}
+
+async function createShare(): Promise<void> {
+  if (!currentId.value) return
+  shareCreating.value = true
+  try {
+    const res = await window.mqbox?.api.post(`/plugins/notes/${currentId.value}/share`, {
+      expires_days: shareExpiry.value || null,
+    }) || {}
+    shareInfo.value = { shared: true, ...res }
+    shareLink.value = `${await getServerBase()}/share/${res.token}`
+    shareCopied.value = false
+  } catch (e) {
+    console.error('[notes] share failed:', e)
+  } finally {
+    shareCreating.value = false
+  }
+}
+
+async function copyShare(): Promise<void> {
+  if (!shareLink.value) return
+  try {
+    await navigator.clipboard.writeText(shareLink.value)
+  } catch {
+    const el = document.createElement('textarea')
+    el.value = shareLink.value
+    document.body.appendChild(el)
+    el.select()
+    try { document.execCommand('copy') } catch { /* ignore */ }
+    document.body.removeChild(el)
+  }
+  shareCopied.value = true
+  if (shareCopiedTimer) clearTimeout(shareCopiedTimer)
+  shareCopiedTimer = setTimeout(() => { shareCopied.value = false }, 1600)
+}
+
+async function revokeShare(): Promise<void> {
+  if (!currentId.value) return
+  if (!confirm('取消分享后，原链接会立即失效。')) return
+  try {
+    await window.mqbox?.api.delete(`/plugins/notes/${currentId.value}/share`)
+    shareInfo.value = null
+    shareLink.value = ''
+  } catch (e) {
+    console.error('[notes] revoke share failed:', e)
+  }
+}
 
 // ---- Sidebar width (draggable) + favorites ----
 const SIDEBAR_WIDTH_KEY = 'notes_sidebar_width'
@@ -678,6 +813,17 @@ onUnmounted(() => {
 .del-btn { padding:4px 12px; border-radius:6px; border:1px solid #f56c6c; background:#fff; color:#f56c6c; cursor:pointer; font-size:12px; }
 .del-btn:hover { background:#fef0f0; }
 .history-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.35); z-index:100; display:flex; align-items:center; justify-content:center; }
+.share-modal { width:480px; }
+.share-body { padding:16px; display:flex; flex-direction:column; gap:10px; }
+.share-tip { margin:0; font-size:12.5px; color:#64748b; line-height:1.7; }
+.share-link-row { display:flex; gap:8px; }
+.share-input { flex:1; min-width:0; padding:7px 9px; border:1px solid #e2e8f0; border-radius:6px; font-size:12px; }
+.share-meta { display:flex; gap:10px; font-size:11px; color:#94a3b8; }
+.share-actions { display:flex; justify-content:flex-end; }
+.share-expiry { display:flex; align-items:center; gap:10px; font-size:12px; color:#64748b; }
+.share-expiry select { padding:5px 8px; border:1px solid #e2e8f0; border-radius:6px; font-size:12px; }
+.share-create { width:100%; }
+.share-loading { padding:30px; text-align:center; color:#94a3b8; font-size:12px; }
 .history-modal { width:560px; max-width:90vw; max-height:80vh; background:#fff; border-radius:12px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 12px 40px rgba(0,0,0,0.2); }
 .history-hd { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid #e5e7eb; font-weight:600; }
 .history-close { border:none; background:transparent; cursor:pointer; font-size:16px; color:#9ca3af; }
