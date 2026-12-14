@@ -2,7 +2,7 @@
 
 from ai.mcp.registry import tool_registry
 from ai.mcp.core import MCPTool
-from ai.mcp.tools.files import search_files, list_files, get_file_info, get_file_download
+from ai.mcp.tools.files import search_files, list_files, get_file_info, get_file_download, share_file
 from ai.mcp.tools.context_tool import get_system_context
 from ai.mcp.tools.knowledge import TOOLS as KNOWLEDGE_TOOLS
 from ai.mcp.tools.personal import TOOLS as PERSONAL_TOOLS
@@ -93,6 +93,26 @@ def register_core_tools():
             },
         ),
         list_files,
+    )
+
+    tool_registry.register(
+        MCPTool(
+            name="share_file",
+            description=(
+                "为文件生成公开只读分享链接（可直接下载）。可按 file_id 或文件名查找；"
+                "默认 168 小时有效，最长 30 天。用户说\"把这个文件分享/发个链接\"时调用，"
+                "生成后把链接原样返回给用户。"
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "file_id": {"type": "integer", "description": "文件 ID（推荐，可先用 search_files 获取）"},
+                    "name": {"type": "string", "description": "文件名（可部分匹配），不确定 ID 时使用"},
+                    "expires_hours": {"type": "integer", "description": "有效期小时数，默认 168（7 天），最大 720"},
+                },
+            },
+        ),
+        share_file,
     )
 
     tool_registry.register(

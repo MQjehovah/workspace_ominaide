@@ -116,6 +116,14 @@
             <div class="card-actions" @click.stop>
               <el-button
                 v-if="!file.is_folder && !trashMode"
+                :icon="Share"
+                text
+                size="small"
+                title="分享链接"
+                @click="openShare(file)"
+              />
+              <el-button
+                v-if="!file.is_folder && !trashMode"
                 :icon="file.is_favorite ? StarFilled : Star"
                 :type="file.is_favorite ? 'warning' : 'default'"
                 text
@@ -190,6 +198,13 @@
               text
               title="预览"
               @click="previewFile(row)"
+            />
+            <el-button
+              v-if="!row.is_folder && !trashMode"
+              :icon="Share"
+              text
+              title="分享链接"
+              @click="openShare(row)"
             />
             <el-dropdown trigger="click" @command="(cmd: string) => handleCommand(cmd, row)">
               <el-button text :icon="MoreFilled" />

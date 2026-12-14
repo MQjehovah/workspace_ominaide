@@ -30,6 +30,7 @@ TOOL_RISK = {
     "search_files": RISK_READ,
     "list_files": RISK_READ,
     "get_file": RISK_READ,
+    "share_file": RISK_EXTERNAL,
     "get_file_download_url": RISK_READ,
     "get_system_context": RISK_READ,
     "list_recent_chats": RISK_READ,
