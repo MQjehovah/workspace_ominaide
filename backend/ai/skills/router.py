@@ -25,12 +25,12 @@ class BotSkillUpdate(BaseModel):
 
 @router.get("")
 async def catalog(user: dict = Depends(get_current_user)):
-    return {"skills": [skill.summary() for skill in list_skills()]}
+    return {"skills": [skill.summary() for skill in list_skills(user_id=user["id"])]}
 
 
 @router.get("/{skill_key}")
 async def detail(skill_key: str, user: dict = Depends(get_current_user)):
-    skill = get_skill(skill_key)
+    skill = get_skill(skill_key, user_id=user["id"])
     if skill is None:
         raise HTTPException(status_code=404, detail="Skill not found")
     return skill.summary()

@@ -3,6 +3,7 @@ SKILL.md capability; the runtime supplies the bot, input and loaded skill."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Awaitable, Callable
@@ -137,6 +138,64 @@ async def _draft_reply(ctx: SkillContext) -> dict:
     if draft is None:
         raise ValueError("没有可回复的内容")
     return draft
+
+
+async def generic_skill_handler(ctx: SkillContext) -> dict:
+    """Execute a user-created SKILL.md instruction with the bot's LLM.
+
+    When the skill declares allowed-tools, run through the agent loop so it can
+    call just those tools; otherwise make a single direct LLM call.
+    """
+    from core.config.settings import settings
+
+    body = (ctx.skill.body or "").strip()
+    if not body:
+        raise ValueError("技能内容为空")
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                f"你正在执行技能《{ctx.skill.name}》。严格按下面的技能说明完成任务，"
+                "只输出最终结果，不要解释你在执行技能。\n\n" + body
+            ),
+        },
+        {
+            "role": "user",
+            "content": "输入参数：\n" + json.dumps(ctx.input or {}, ensure_ascii=False, indent=2),
+        },
+    ]
+    temperature = ctx.bot.temperature if ctx.bot.temperature is not None else 0.3
+    tools = [t for t in (ctx.skill.allowed_tools or []) if t]
+    if tools:
+        from ai.agent.loop import run_agent
+
+        text = await run_agent(
+            ctx.user_id,
+            messages,
+            tools_filter=tools,
+            max_turns=min(max(int(ctx.skill.timeout_seconds or 120) // 20, 2), 12),
+            model=ctx.bot.model,
+            temperature=temperature,
+            bot=ctx.bot,
+        )
+    else:
+        from ai.llm.clients import get_openai_client
+        from ai.llm.usage import tracked_create
+
+        client = get_openai_client(settings.llm_base_url, settings.llm_api_key)
+        resp = await tracked_create(
+            client,
+            model=ctx.bot.model or settings.llm_model,
+            messages=messages,
+            temperature=temperature,
+        )
+        text = resp.choices[0].message.content or ""
+    text = (text or "").strip()
+    try:
+        parsed = json.loads(text)
+        return parsed if isinstance(parsed, dict) else {"result": parsed}
+    except Exception:
+        return {"result": text}
 
 
 HANDLERS: dict[str, Callable[[SkillContext], Awaitable[dict]]] = {

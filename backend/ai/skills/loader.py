@@ -83,12 +83,15 @@ def _load_skill(directory: Path, scope: str, owner_id: int | None = None) -> Ski
         allowed = [allowed]
     allowed_tools = [str(x).strip() for x in allowed if str(x).strip()]
     metadata = meta.get("metadata") if isinstance(meta.get("metadata"), dict) else {}
+    display_name = str(
+        meta.get("display_name") or meta.get("title") or metadata.get("display_name") or ""
+    ).strip() or key
     permissions = meta.get("permissions") or []
     if isinstance(permissions, str):
         permissions = [permissions]
     return SkillDefinition(
         key=key,
-        name=name,
+        name=display_name,
         description=description,
         body=body.strip(),
         path=directory,
@@ -116,7 +119,10 @@ def _iter_scope(root: Path, scope: str) -> list[SkillDefinition]:
     return out
 
 
-def discover_skills() -> dict[str, SkillDefinition]:
+def discover_skills(
+    user_id: int | None = None,
+    bot_id: int | None = None,
+) -> dict[str, SkillDefinition]:
     skills: dict[str, SkillDefinition] = {}
     for skill in _iter_scope(_BUILTIN_DIR, "builtin"):
         skills[skill.key] = skill
@@ -134,15 +140,30 @@ def discover_skills() -> dict[str, SkillDefinition]:
                 owner_id = int(owner_dir.name)
             except ValueError:
                 owner_id = None
+            # Only expose the current user's / bot's own skills.
+            if scope == "user" and user_id is not None and owner_id != user_id:
+                continue
+            if scope == "bot" and bot_id is not None and owner_id != bot_id:
+                continue
             for skill in _iter_scope(owner_dir, scope):
                 skill.owner_id = owner_id
+                # Built-in skills cannot be overridden by user files.
+                if skill.key in skills and skills[skill.key].scope == "builtin":
+                    continue
                 skills[skill.key] = skill
     return skills
 
 
-def get_skill(key: str) -> SkillDefinition | None:
-    return discover_skills().get(key)
+def get_skill(
+    key: str, *, user_id: int | None = None, bot_id: int | None = None
+) -> SkillDefinition | None:
+    return discover_skills(user_id=user_id, bot_id=bot_id).get(key)
 
 
-def list_skills() -> list[SkillDefinition]:
-    return sorted(discover_skills().values(), key=lambda s: s.key)
+def list_skills(
+    *, user_id: int | None = None, bot_id: int | None = None
+) -> list[SkillDefinition]:
+    return sorted(
+        discover_skills(user_id=user_id, bot_id=bot_id).values(),
+        key=lambda s: s.key,
+    )

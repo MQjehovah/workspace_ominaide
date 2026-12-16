@@ -12,8 +12,8 @@ from ai.bots import registry
 from ai.bots.context import get_current_run_id, get_current_session_id
 from ai.bots.models import Bot, Run
 from core.database.session import async_session
-from ai.skills.handlers import HANDLERS, SkillContext
-from ai.skills.loader import SkillDefinition, get_skill, list_skills
+from ai.skills.handlers import HANDLERS, SkillContext, generic_skill_handler
+from ai.skills.loader import SkillDefinition, discover_skills, get_skill
 from ai.skills.models import BotSkill
 
 
@@ -51,15 +51,17 @@ async def enabled_skills(bot: Bot | None) -> list[SkillDefinition]:
     if bot is None:
         return list_skills()
     disabled = await _disabled_keys(bot.id)
-    return [skill for skill in list_skills() if skill.key not in disabled]
+    skills = discover_skills(user_id=bot.user_id, bot_id=bot.id).values()
+    return [skill for skill in skills if skill.key not in disabled]
 
 
 async def list_bot_skills(user_id: int, bot_id: int) -> list[dict]:
     bot = await registry.get_active_bot(user_id, bot_id)
     disabled = await _disabled_keys(bot.id)
+    skills = discover_skills(user_id=user_id, bot_id=bot.id).values()
     return [
         {**skill.summary(), "enabled": skill.key not in disabled}
-        for skill in list_skills()
+        for skill in skills
     ]
 
 
@@ -114,14 +116,11 @@ async def run_skill(
     parent_run_id: int | None = None,
     session_id: str | None = None,
 ) -> dict:
-    skill = get_skill(skill_key)
+    bot = await registry.get_active_bot(user_id, bot_id)
+    skill = get_skill(skill_key, user_id=user_id, bot_id=bot.id)
     if skill is None:
         raise SkillNotFound(skill_key)
-    handler = HANDLERS.get(skill_key)
-    if handler is None:
-        raise SkillError(f"技能 {skill_key} 没有后端处理器")
-
-    bot = await registry.get_active_bot(user_id, bot_id)
+    handler = HANDLERS.get(skill_key) or generic_skill_handler
     if skill_key in await _disabled_keys(bot.id):
         raise SkillDisabled(f"技能 {skill_key} 已被关闭")
 
