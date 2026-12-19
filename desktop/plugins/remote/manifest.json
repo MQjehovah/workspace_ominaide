@@ -3,7 +3,7 @@
   "name": "omniaide-remote",
   "displayName": "远程控制",
   "description": "WebRTC 远程桌面控制",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "icon": "Monitor",
   "keywords": [
     "remote",

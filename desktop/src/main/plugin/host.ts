@@ -1106,6 +1106,8 @@ function showPluginNotification(pluginId: string, input: any): void {
   }
 }
 
+let remoteHostPowerBlockerId: number | null = null
+
 function registerBridgeHandlers(proc: import('./child-process').PluginChildProcess): void {
   const store = { db: null as Low<any> | null }
 
@@ -1323,6 +1325,25 @@ function registerBridgeHandlers(proc: import('./child-process').PluginChildProce
       scaleFactor: d.scaleFactor || 1,
     }))
   )
+
+  // Host-level keep-awake for remote control: keeps the display (and thus the
+  // session) from sleeping/locking while "允许控制本机" is on.
+  proc.registerBridgeHandler('remote:power', async ([active]) => {
+    try {
+      const { powerSaveBlocker } = require('electron')
+      if (active) {
+        if (remoteHostPowerBlockerId == null || !powerSaveBlocker.isStarted(remoteHostPowerBlockerId)) {
+          remoteHostPowerBlockerId = powerSaveBlocker.start('prevent-display-sleep')
+        }
+      } else if (remoteHostPowerBlockerId != null) {
+        try { powerSaveBlocker.stop(remoteHostPowerBlockerId) } catch { /* ignore */ }
+        remoteHostPowerBlockerId = null
+      }
+      return { ok: true, active: !!active }
+    } catch (e: any) {
+      return { ok: false, error: e?.message || String(e) }
+    }
+  })
 
   proc.registerBridgeHandler('remote:open-connection', async ([hostDeviceId, viewerId]) => {
     console.log('[remote] open-connection window:', { hostDeviceId, viewerId })

@@ -3,7 +3,7 @@ import Page from './Page.vue'
 
 let pluginCtx: any = null
 let deviceId: string | null = null
-let hostState: any = { enabled: false, code: '', password: '', status: '', peerConnected: false, autoAccept: false }
+let hostState: any = { enabled: false, code: '', password: '', status: '', peerConnected: false, autoAccept: false, keepAwake: true }
 let codeTimer: any = null
 let heartbeatTimer: any = null
 let reconnectTimer: any = null
@@ -21,7 +21,7 @@ async function getDeviceId(context: any): Promise<string> {
 }
 
 async function persistState() {
-  try { await pluginCtx?.storage?.set('hostState', { enabled: hostState.enabled, code: hostState.code, status: hostState.status, autoAccept: hostState.autoAccept }) } catch {}
+  try { await pluginCtx?.storage?.set('hostState', { enabled: hostState.enabled, code: hostState.code, status: hostState.status, autoAccept: hostState.autoAccept, keepAwake: hostState.keepAwake !== false }) } catch {}
 }
 
 function getState() {
@@ -44,12 +44,16 @@ export default {
     }
     hostState.autoAccept = !!(await context.storage?.get('autoAccept'))
     if (saved?.autoAccept != null) hostState.autoAccept = saved.autoAccept
+    hostState.keepAwake = saved?.keepAwake !== false
 
     // Auto-reconnect if was enabled before restart — App.vue handles WS directly
     if (saved?.enabled) {
       context.log('info', 'auto-reconnect: saved.enabled was true, requesting pair code')
       hostState.enabled = true
       hostState.status = '允许控制中（等待主控连接）'
+      if (hostState.keepAwake !== false) {
+        context.signal('remote:power', true, 'host').catch(() => {})
+      }
       // Request pair code via App.vue WS
       context.signal('remote:ws-send', { type: 'pair_request' }).catch(() => {})
       // Set up refresh timer
@@ -151,6 +155,9 @@ export default {
         hostState.enabled = true
         hostState.status = '允许控制中（等待主控连接）'
         await persistState()
+        if (hostState.keepAwake !== false) {
+          context.signal('remote:power', true, 'host').catch(() => {})
+        }
 
         await connectWs(id)
 
@@ -176,10 +183,20 @@ export default {
     context.registerCommand('stopHost', async () => {
       clearTimeout(reconnectTimer)
       context.signal('remote:ws-disconnect')
+      context.signal('remote:power', false, 'host').catch(() => {})
       clearInterval(codeTimer)
       clearTimeout(heartbeatTimer)
       Object.assign(hostState, { enabled: false, code: '', status: '', peerConnected: false })
       await persistState()
+      return getState()
+    })
+
+    context.registerCommand('setKeepAwake', async (args: any) => {
+      hostState.keepAwake = args?.enabled !== false
+      await persistState()
+      if (hostState.enabled) {
+        context.signal('remote:power', hostState.keepAwake, 'host').catch(() => {})
+      }
       return getState()
     })
 

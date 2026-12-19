@@ -15,6 +15,7 @@ const hostCode = ref('')
 const hostStatus = ref('')
 const peerConnected = ref(false)
 const autoAccept = ref(false)
+const keepAwake = ref(true)
 const devices = ref<any[]>([])
 const localDeviceId = ref('')
 const pairInput = ref('')
@@ -32,6 +33,7 @@ function loadState() {
     hostStatus.value = st.status || ''
     peerConnected.value = st.peerConnected || false
     autoAccept.value = st.autoAccept || false
+    keepAwake.value = st.keepAwake !== false
   }
   starting.value = false
 }
@@ -72,6 +74,14 @@ function toggleAutoAccept() {
   const newVal = !autoAccept.value
   props.execute?.('setAutoAccept', { enabled: newVal })
   autoAccept.value = newVal
+}
+
+async function toggleKeepAwake() {
+  const newVal = !keepAwake.value
+  keepAwake.value = newVal
+  await props.execute?.('setKeepAwake', { enabled: newVal })
+  await props.refresh?.()
+  loadState()
 }
 
 function controlDevice(deviceId: string) {
@@ -134,6 +144,11 @@ onUnmounted(() => {
           <input type="checkbox" :checked="autoAccept" @change="toggleAutoAccept">
           <span>自动接受连接请求</span>
         </label>
+        <label class="auto-accept">
+          <input type="checkbox" :checked="keepAwake" @change="toggleKeepAwake">
+          <span>保持唤醒（防止息屏 / 自动锁定）</span>
+        </label>
+        <div v-if="keepAwake" class="keep-hint">远程控制开启期间会阻止显示器休眠和系统自动锁定；手动锁屏或合盖休眠后仍需本机键盘输入密码。</div>
       </div>
     </div>
 
@@ -188,6 +203,7 @@ onUnmounted(() => {
 .code-label { font-size:12px; color:#909399; margin-bottom:8px; }
 .code-display { font-size:32px; font-weight:700; color:#0078D4; letter-spacing:6px; font-family:'SF Mono',Consolas,monospace; margin-bottom:4px; }
 .code-status { font-size:12px; color:#909399; margin-bottom:10px; }
+.keep-hint { margin:6px 0 2px 22px; font-size:11px; line-height:1.6; color:#909399; }
 .auto-accept { display:flex; align-items:center; justify-content:center; gap:6px; cursor:pointer; font-size:12px; color:#606266; }
 .auto-accept input { width:14px;height:14px; }
 
