@@ -9,10 +9,44 @@ Stream<String> streamChatSse(
   Map<String, String> headers,
   String body,
 ) async* {
+  await for (final event in streamChatEvents(uri, headers, body)) {
+    if (event['type'] == 'error') {
+      final message = (event['content'] ?? '生成失败').toString();
+      throw Exception(message);
+    }
+    if (event['type'] == 'token') {
+      final content = event['content'] as String?;
+      if (content != null && content.isNotEmpty) yield content;
+    }
+  }
+}
+
+/// Stream all chat SSE events (tokens, tools, approvals, done, error).
+Stream<Map<String, dynamic>> streamChatEvents(
+  Uri uri,
+  Map<String, String> headers,
+  String body,
+) {
+  return _streamEvents(uri, headers, body);
+}
+
+/// Stream persisted run SSE events (used to resume after an approval).
+Stream<Map<String, dynamic>> streamRunEvents(
+  Uri uri,
+  Map<String, String> headers,
+) {
+  return _streamEvents(uri, headers, null);
+}
+
+Stream<Map<String, dynamic>> _streamEvents(
+  Uri uri,
+  Map<String, String> headers,
+  String? body,
+) async* {
   final request = <String, dynamic>{
-    'method': 'POST',
+    'method': body == null ? 'GET' : 'POST',
     'headers': headers,
-    'body': body,
+    if (body != null) 'body': body,
   };
   final response = await html.window.fetch(uri.toString(), request);
   if (response.status != 200) {
@@ -25,9 +59,7 @@ Stream<String> streamChatSse(
   var buffer = '';
   try {
     while (true) {
-      final chunk = await reader
-          .read()
-          .timeout(const Duration(minutes: 5));
+      final chunk = await reader.read().timeout(const Duration(minutes: 5));
       if (chunk.done) break;
       final value = chunk.value;
       final List<int> bytes = value is Uint8List
@@ -37,36 +69,32 @@ Stream<String> streamChatSse(
       final lines = buffer.split('\n');
       buffer = lines.removeLast();
       for (final line in lines) {
-        final event = _parseLine(line);
-        if (event == null) continue;
-        if (event.done) return;
-        final token = event.token;
-        if (token != null && token.isNotEmpty) yield token;
+        final payload = _payloadFromLine(line);
+        if (payload == null) continue;
+        if (payload == '[DONE]') return;
+        final event = _decodePayload(payload);
+        if (event != null) yield event;
       }
     }
     if (buffer.isNotEmpty) {
-      final event = _parseLine(buffer);
-      final token = event?.token;
-      if (token != null && token.isNotEmpty) yield token;
+      final payload = _payloadFromLine(buffer);
+      if (payload != null && payload != '[DONE]') {
+        final event = _decodePayload(payload);
+        if (event != null) yield event;
+      }
     }
   } finally {
     reader.releaseLock();
   }
 }
 
-class _SseEvent {
-  final bool done;
-  final String? token;
-
-  const _SseEvent({this.done = false, this.token});
-}
-
-_SseEvent? _parseLine(String line) {
+String? _payloadFromLine(String line) {
   final t = line.trim();
   if (!t.startsWith('data: ')) return null;
-  final payload = t.substring(6).trim();
-  if (payload == '[DONE]') return const _SseEvent(done: true);
+  return t.substring(6).trim();
+}
 
+Map<String, dynamic>? _decodePayload(String payload) {
   dynamic obj;
   try {
     obj = jsonDecode(payload);
@@ -74,13 +102,5 @@ _SseEvent? _parseLine(String line) {
     return null;
   }
   if (obj is! Map) return null;
-
-  if (obj['type'] == 'error') {
-    final message = (obj['content'] ?? '生成失败').toString();
-    throw Exception(message);
-  }
-  if (obj['type'] == 'token') {
-    return _SseEvent(token: obj['content'] as String?);
-  }
-  return null;
+  return obj.map((key, value) => MapEntry(key.toString(), value));
 }

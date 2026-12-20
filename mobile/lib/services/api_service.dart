@@ -1019,6 +1019,26 @@ class ApiService {
     return streamChatSse(uri, headers, body);
   }
 
+  /// Full event stream for `/api/chat/stream` (tokens, tool calls, approvals).
+  Stream<Map<String, dynamic>> chatStreamEvents(String message,
+      {List<Map<String, String>>? history, String? sessionId, int? botId}) {
+    final uri = Uri.parse('$_baseUrl/api/chat/stream');
+    final headers = <String, String>{..._headers};
+    final body = jsonEncode({
+      'message': message,
+      'history': history ?? [],
+      if (sessionId != null) 'session_id': sessionId,
+      if (botId != null) 'bot_id': botId,
+    });
+    return streamChatEvents(uri, headers, body);
+  }
+
+  /// Full event stream for a persisted run, used to continue after approval.
+  Stream<Map<String, dynamic>> runStreamEvents(int runId) {
+    final uri = Uri.parse('$_baseUrl/api/runs/$runId/stream');
+    return streamRunEvents(uri, <String, String>{..._headers});
+  }
+
   /// Load persisted chat history so the mobile client shares context with Web/desktop.
   Future<List<Map<String, dynamic>>> loadChatHistory(
       {String? sessionId, int limit = 50, int? beforeId}) async {
