@@ -1,7 +1,7 @@
 # 远程解锁方案：Windows 锁屏/安全桌面输入注入（驱动方案）
 
 日期：2026-08-30
-状态：方案设计，暂未实现
+状态：方案设计；当前版本仅做防锁屏 + UI 限制说明，特权 helper 暂未实现
 
 > 关联：`desktop/plugins/remote/`（WebrtcAccept.vue / ViewerSession.vue）、`desktop/src/main/ipc/index.ts`（remote:* 桥接）、`docs/plans/2026-08-30-billd-desk-remote-control-improvements.md`
 > 参照：github.com/oblitum/Interception（内核输入过滤驱动，C/C++，MIT）
@@ -115,3 +115,12 @@ Interception 内核驱动 (interception.sys) → Win32k 输入栈 → LockUI / �
 
 - 驱动方案仅解决「输入到达锁屏」；**锁屏画面可见性**（能否看到密码框）仍需桌面采集支持，若 WGC/DDA 在锁屏不可用，盲输 + 默认焦点是唯一无需显示驱动的路径。
 - 与 P1 已落地项的关系：本方案不影响现有防锁屏/看门狗/锁屏遮罩，是它们的**补充通道**（锁屏时注入从 nut-js 切到 helper）。
+
+## 9. 当前版本边界与用户提示（2026-12-21）
+
+在特权 helper 落地前，远程控制采用「防锁屏 + 明确提示」策略：
+
+- **已启用**：`powerSaveBlocker('prevent-display-sleep')` 在开启「允许控制本机」且「保持唤醒」打开时阻止息屏与系统自动锁定；锁屏期间丢弃注入输入，解锁后自动恢复采集。
+- **明确边界**：手动锁屏（Windows `Win+L` / macOS `Control+Command+Q`）、合盖休眠、系统睡眠或屏幕保护锁屏后，远程端**不能**在系统锁屏界面输入密码解锁。Windows 安全桌面（UAC / Ctrl+Alt+Del）同理。
+- **为什么需要特权 helper**：锁屏/登录窗口运行在系统保护的输入桌面，普通用户态注入（SendInput / CGEvent）无法触达；要支持远程解锁必须安装并签名平台级 helper（Windows 内核过滤驱动 / 服务，或 macOS LaunchDaemon + 虚拟 HID），且需要管理员授权与安全审计。因此本版本不默认安装此类组件。
+- **UI 提示**：主机面板展示「保持唤醒」状态与锁屏密码限制说明；控制端在锁屏遮罩上提示需要本机解锁，并给出关闭自动锁屏的建议。

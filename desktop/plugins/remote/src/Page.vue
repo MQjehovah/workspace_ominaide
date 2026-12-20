@@ -148,7 +148,13 @@ onUnmounted(() => {
           <input type="checkbox" :checked="keepAwake" @change="toggleKeepAwake">
           <span>保持唤醒（防止息屏 / 自动锁定）</span>
         </label>
-        <div v-if="keepAwake" class="keep-hint">远程控制开启期间会阻止显示器休眠和系统自动锁定；手动锁屏或合盖休眠后仍需本机键盘输入密码。</div>
+        <div v-if="keepAwake" class="keep-hint ok">保持唤醒已开启：远程控制期间会阻止显示器休眠和系统自动锁定。</div>
+        <div v-else class="keep-hint warn">保持唤醒已关闭：本机息屏或自动锁定后，远程端将无法继续操作。</div>
+        <div class="unlock-limit">
+          <div class="unlock-title">🔒 关于系统锁屏密码</div>
+          <div class="unlock-text">远程端无法在系统锁屏界面输入密码。手动锁屏（Win+L / Ctrl+Cmd+Q）、合盖休眠或系统睡眠后，需要在本机键盘解锁；系统安全桌面也会拦截远程输入，这是操作系统限制，不是连接故障。</div>
+          <div class="unlock-tip">建议：保持「保持唤醒」开启，并在系统电源设置中关闭自动息屏 / 自动睡眠。</div>
+        </div>
       </div>
     </div>
 
@@ -203,7 +209,13 @@ onUnmounted(() => {
 .code-label { font-size:12px; color:#909399; margin-bottom:8px; }
 .code-display { font-size:32px; font-weight:700; color:#0078D4; letter-spacing:6px; font-family:'SF Mono',Consolas,monospace; margin-bottom:4px; }
 .code-status { font-size:12px; color:#909399; margin-bottom:10px; }
-.keep-hint { margin:6px 0 2px 22px; font-size:11px; line-height:1.6; color:#909399; }
+.keep-hint { margin:6px 0 2px 0; font-size:11px; line-height:1.6; color:#909399; text-align:left; }
+.keep-hint.ok { color:#529b2e; }
+.keep-hint.warn { color:#b88230; }
+.unlock-limit { margin-top:12px; padding:10px 12px; border:1px solid #f3d19e; background:#fdf6ec; border-radius:8px; text-align:left; }
+.unlock-title { font-size:12px; font-weight:600; color:#8a5a00; margin-bottom:4px; }
+.unlock-text { font-size:11.5px; line-height:1.65; color:#7a5a20; }
+.unlock-tip { margin-top:6px; font-size:11px; line-height:1.6; color:#909399; }
 .auto-accept { display:flex; align-items:center; justify-content:center; gap:6px; cursor:pointer; font-size:12px; color:#606266; }
 .auto-accept input { width:14px;height:14px; }
 

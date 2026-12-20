@@ -496,7 +496,11 @@ function sendRevokedOnUnload() {
       @wheel="onWheel" @contextmenu.prevent></video>
     <div v-if="connected && !videoReady" class="video-placeholder">画面加载中…</div>
     <div v-if="connected && hostLocked" class="lock-overlay">
-      <div class="lock-box">🔒 被控端已锁定</div>
+      <div class="lock-box">
+        <div class="lock-title">🔒 被控端已锁定</div>
+        <div class="lock-desc">远程端无法在系统锁屏界面输入密码，请在当前被控设备上手动解锁；解锁后画面会自动恢复。</div>
+        <div class="lock-sub">可请对方开启「保持唤醒」并在系统电源设置中关闭自动息屏 / 睡眠，避免再次锁定。</div>
+      </div>
     </div>
 
     <div v-if="connected" class="action-bar">
@@ -528,7 +532,10 @@ function sendRevokedOnUnload() {
 .video { flex:1; min-height:0; min-width:0; object-fit:contain; width:100%; background:#000; cursor:none; display:block; }
 .video-placeholder { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#212529; color:#888; font-size:13px; z-index:5; }
 .lock-overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.6); z-index:9; }
-.lock-box { background:rgba(0,0,0,.75); border:1px solid rgba(255,255,255,.15); color:#fff; font-size:15px; padding:14px 22px; border-radius:10px; }
+.lock-box { background:rgba(0,0,0,.78); border:1px solid rgba(255,255,255,.15); color:#fff; font-size:15px; padding:18px 22px; border-radius:12px; max-width:420px; text-align:center; }
+.lock-title { font-size:16px; font-weight:600; margin-bottom:8px; }
+.lock-desc { font-size:13px; line-height:1.65; color:#e5e7eb; }
+.lock-sub { margin-top:8px; font-size:11.5px; line-height:1.6; color:#9ca3af; }
 .status { position:fixed; top:12px; left:50%; transform:translateX(-50%); margin:0; padding:6px 14px; background:rgba(0,0,0,.6); color:#fff; font-size:12px; border-radius:16px; z-index:10; }
 .diag-card { position:fixed; top:12px; left:12px; background:rgba(0,0,0,.7); border-radius:8px; padding:8px 12px; z-index:10; font-size:11px; line-height:1.6; min-width:120px; backdrop-filter:blur(4px); }
 .diag-row { display:flex; justify-content:space-between; gap:12px; }
