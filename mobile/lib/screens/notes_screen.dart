@@ -5,7 +5,9 @@ import 'package:file_picker/file_picker.dart';
 import '../services/api_service.dart';
 import '../services/notes_import_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/note_segments.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/notes_canvas_view.dart';
 import 'note_versions_screen.dart';
 import 'notes_ask_screen.dart';
 import 'meeting_minutes_screen.dart';
@@ -871,16 +873,78 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     super.dispose();
   }
 
-  String get _previewMarkdown {
-    final text = _markdown.trim();
-    if (text.isEmpty) return '_空笔记_';
-    final canvasRe = RegExp(
-      r'```omniaide-canvas\s*\n[\s\S]*?\n```',
-      multiLine: true,
+  MarkdownStyleSheet _markdownStyle(AppPalette palette) {
+    return MarkdownStyleSheet(
+      p: TextStyle(
+        fontSize: 14,
+        height: 1.75,
+        color: palette.ink,
+      ),
+      h1: TextStyle(
+        fontSize: 22,
+        fontWeight: FontWeight.w800,
+        color: palette.ink,
+      ),
+      h2: TextStyle(
+        fontSize: 19,
+        fontWeight: FontWeight.w800,
+        color: palette.ink,
+      ),
+      h3: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        color: palette.ink,
+      ),
+      code: TextStyle(
+        fontSize: 12,
+        color: palette.primary,
+        backgroundColor: palette.primarySoft,
+      ),
+      codeblockDecoration: BoxDecoration(
+        color: palette.primarySoft,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      blockquoteDecoration: BoxDecoration(
+        color: palette.primarySoft,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      listBullet: TextStyle(
+        fontSize: 14,
+        color: palette.ink,
+      ),
+      a: TextStyle(
+        color: palette.primary,
+        decoration: TextDecoration.underline,
+      ),
     );
-    return text.replaceAllMapped(
-      canvasRe,
-      (_) => '> 🎨 **画布**（流程图 / 脑图 / 手写）\n>\n> 请在 Web 或桌面端查看和编辑此画布。',
+  }
+
+  Widget _buildPreview(AppPalette palette) {
+    final text = _markdown.trim();
+    if (text.isEmpty) {
+      return MarkdownBody(
+        data: '_空笔记_',
+        selectable: true,
+        styleSheet: _markdownStyle(palette),
+      );
+    }
+    final segments = splitNoteSegments(text);
+    return SingleChildScrollView(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final segment in segments)
+            if (segment.isCanvas)
+              NotesCanvasPreview(payload: segment.value)
+            else
+              MarkdownBody(
+                data: segment.value,
+                selectable: true,
+                styleSheet: _markdownStyle(palette),
+              ),
+        ],
+      ),
     );
   }
 
@@ -1210,54 +1274,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                 child: AppCard(
                   padding: const EdgeInsets.all(16),
                   child: _preview
-                      ? Markdown(
-                          data: _previewMarkdown,
-                          selectable: true,
-                          padding: EdgeInsets.zero,
-                          styleSheet: MarkdownStyleSheet(
-                            p: TextStyle(
-                              fontSize: 14,
-                              height: 1.75,
-                              color: palette.ink,
-                            ),
-                            h1: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: palette.ink,
-                            ),
-                            h2: TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w800,
-                              color: palette.ink,
-                            ),
-                            h3: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: palette.ink,
-                            ),
-                            code: TextStyle(
-                              fontSize: 12,
-                              color: palette.primary,
-                              backgroundColor: palette.primarySoft,
-                            ),
-                            codeblockDecoration: BoxDecoration(
-                              color: palette.primarySoft,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            blockquoteDecoration: BoxDecoration(
-                              color: palette.primarySoft,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            listBullet: TextStyle(
-                              fontSize: 14,
-                              color: palette.ink,
-                            ),
-                            a: TextStyle(
-                              color: palette.primary,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        )
+                      ? _buildPreview(palette)
                       : TextField(
                           controller: _contentCtrl,
                           maxLines: null,
