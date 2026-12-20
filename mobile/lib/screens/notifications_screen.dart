@@ -1,5 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+
+import '../models/approval.dart';
 import '../services/api_service.dart';
+import '../services/approval_service.dart';
+import '../services/host_channel_service.dart';
+import '../widgets/approval_card.dart';
+import 'agent_run_screen.dart';
 import 'goals_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -9,55 +17,93 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
+  final ApprovalService _approvalService = ApprovalService();
   List<Map<String, dynamic>> _items = [];
-  List<Map<String, dynamic>> _approvals = [];
   bool _loading = true;
+  StreamSubscription<Map<String, dynamic>>? _notifSub;
 
   @override
   void initState() {
     super.initState();
+    _approvalService.addListener(_onApprovalsChanged);
+    unawaited(_approvalService.refresh());
+    _notifSub = HostChannelService().stream.listen((msg) {
+      if (msg['channel'] == 'notifications' &&
+          msg['type'] != 'approval_required' &&
+          mounted) {
+        _load(silent: true);
+      }
+    });
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
+  @override
+  void dispose() {
+    _approvalService.removeListener(_onApprovalsChanged);
+    _notifSub?.cancel();
+    super.dispose();
+  }
+
+  void _onApprovalsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) setState(() => _loading = true);
     try {
-      final results = await Future.wait([
-        ApiService().listNotifications(),
-        ApiService().pendingApprovals(),
-      ]);
+      final notifications = await ApiService().listNotifications();
+      await _approvalService.refresh();
       if (!mounted) return;
       setState(() {
-        _items = results[0];
-        _approvals = results[1];
+        _items = notifications;
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() { _items = []; _approvals = []; _loading = false; });
+      setState(() {
+        if (!silent) _items = [];
+        _loading = false;
+      });
     }
   }
 
   Future<void> _decideApproval(
-    Map<String, dynamic> approval, {
+    PendingApproval approval, {
     required bool approved,
     bool remember = false,
   }) async {
-    final id = (approval['id'] as num?)?.toInt();
-    if (id == null) return;
     try {
-      await ApiService().decideApproval(
-        id,
+      await _approvalService.decide(
+        approval,
         approved: approved,
         remember: remember,
       );
       if (!mounted) return;
-      await _load();
+      final label = approved ? (remember ? '已允许并记住' : '已允许') : '已拒绝';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$label，任务继续执行中')),
+      );
+      if (approval.runId != null) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AgentRunScreen(
+              runId: approval.runId!,
+              title: '$label · ${approval.toolName}',
+            ),
+          ),
+        );
+        if (mounted) await _load(silent: true);
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('审批失败：${e.toString().replaceFirst('Exception: ', '')}')),
+        SnackBar(
+          content: Text(
+            '审批失败：${e.toString().replaceFirst('Exception: ', '')}',
+          ),
+        ),
       );
+      unawaited(_approvalService.refresh());
     }
   }
 
@@ -82,7 +128,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                title: Text(n['title'] ?? '通知', style: const TextStyle(fontWeight: FontWeight.bold)),
+                title: Text(n['title'] ?? '通知',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
                 subtitle: Text(n['body'] ?? ''),
               ),
               const Divider(height: 1),
@@ -92,17 +139,21 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   title: Text((a['label'] ?? a['key'] ?? '执行').toString()),
                   onTap: () async {
                     Navigator.pop(c);
-                    final result = await api.actOnNotification(id, (a['key'] ?? a['kind']).toString());
+                    final result = await api.actOnNotification(
+                        id, (a['key'] ?? a['kind']).toString());
                     if (!mounted) return;
                     if (result['proposal'] != null) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已处理提案')));
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(const SnackBar(content: Text('已处理提案')));
                       Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const GoalsScreen()),
                       );
                     } else if (result['todo_id'] != null) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已完成待办')));
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(const SnackBar(content: Text('已完成待办')));
                     } else if (result['scheduled_at'] != null) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已稍后提醒')));
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(const SnackBar(content: Text('已稍后提醒')));
                     }
                     _load();
                   },
@@ -115,103 +166,56 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     await _load();
   }
 
-  Widget _approvalCard(Map<String, dynamic> approval) {
-    final tool = (approval['tool_name'] ?? '工具').toString();
-    final reason = (approval['reason'] ?? '').toString();
-    final risk = (approval['risk_level'] ?? '').toString();
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.lock_outline, size: 16, color: Colors.orange),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    tool,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-                if (risk.isNotEmpty)
-                  Text(
-                    risk,
-                    style: const TextStyle(fontSize: 10, color: Colors.grey),
-                  ),
-              ],
-            ),
-            if (reason.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(reason, style: const TextStyle(fontSize: 12)),
-            ],
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () =>
-                        _decideApproval(approval, approved: true),
-                    child: const Text('允许'),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => _decideApproval(
-                      approval,
-                      approved: true,
-                      remember: true,
-                    ),
-                    child: const Text('总是允许'),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () =>
-                        _decideApproval(approval, approved: false),
-                    child: const Text('拒绝'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
+    final approvals = _approvalService.approvals;
     return Scaffold(
       appBar: AppBar(
         title: const Text('通知'),
-        actions: [IconButton(onPressed: _markRead, icon: const Icon(Icons.done_all), tooltip: '全部已读')],
+        actions: [
+          IconButton(
+            onPressed: _markRead,
+            icon: const Icon(Icons.done_all),
+            tooltip: '全部已读',
+          ),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : (_items.isEmpty && _approvals.isEmpty)
+          : (_items.isEmpty && approvals.isEmpty)
               ? const Center(child: Text('暂无通知'))
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     children: [
-                      if (_approvals.isNotEmpty) ...[
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 6, left: 2),
+                      if (approvals.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6, left: 2),
                           child: Text(
-                            '待审批',
-                            style: TextStyle(
+                            '待审批 (${approvals.length})',
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
-                        for (final a in _approvals) _approvalCard(a),
+                        for (final approval in approvals)
+                          ApprovalCard(
+                            approval: approval,
+                            deciding: _approvalService.isDeciding(approval.id),
+                            onApprove: () =>
+                                _decideApproval(approval, approved: true),
+                            onAlwaysApprove: () => _decideApproval(
+                              approval,
+                              approved: true,
+                              remember: true,
+                            ),
+                            onReject: () =>
+                                _decideApproval(approval, approved: false),
+                            maxArgumentsLines: 6,
+                          ),
                         const SizedBox(height: 10),
                       ],
                       for (final n in _items)

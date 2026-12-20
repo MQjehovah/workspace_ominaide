@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/file_item.dart';
 import '../models/space_catalog.dart';
 import '../services/api_service.dart';
+import '../services/approval_service.dart';
 import '../services/event_time.dart';
 import '../services/refresh_bus.dart';
 import '../services/seen_state_service.dart';
@@ -47,6 +50,7 @@ class _SpaceScreenState extends State<SpaceScreen> {
   int _projects = 0;
   int _files = 0;
   int _sources = 0;
+  int _pendingApprovals = 0;
   bool _loading = true;
   bool _error = false;
   Set<String> _hidden = {};
@@ -58,6 +62,8 @@ class _SpaceScreenState extends State<SpaceScreen> {
   void initState() {
     super.initState();
     _refresh.addListener(_onRefreshSignal);
+    ApprovalService().addListener(_onApprovalsChanged);
+    unawaited(ApprovalService().refresh());
     _loadHidden();
     _load();
   }
@@ -65,11 +71,19 @@ class _SpaceScreenState extends State<SpaceScreen> {
   @override
   void dispose() {
     _refresh.removeListener(_onRefreshSignal);
+    ApprovalService().removeListener(_onApprovalsChanged);
     super.dispose();
   }
 
   void _onRefreshSignal() {
     if (mounted) _load(force: true);
+  }
+
+  void _onApprovalsChanged() {
+    if (!mounted) return;
+    final count = ApprovalService().pendingCount;
+    if (count == _pendingApprovals) return;
+    setState(() => _pendingApprovals = count);
   }
 
   Future<void> _loadHidden() async {
@@ -214,8 +228,9 @@ class _SpaceScreenState extends State<SpaceScreen> {
     final files = (results[6] as List?)?.whereType<FileItem>().toList() ??
         const <FileItem>[];
     final sources = (results[7] as List<Map<String, dynamic>>?) ?? [];
-    final notificationUnread =
-        notifications.where((n) => n['read'] == false).length;
+    final notificationUnread = notifications
+        .where((n) => n['read'] == false && n['type'] != 'approval')
+        .length;
     final dingtalkUnread = conversations.fold<int>(
       0,
       (sum, item) => sum + ((item['unread_count'] as num?)?.toInt() ?? 0),
@@ -238,6 +253,7 @@ class _SpaceScreenState extends State<SpaceScreen> {
       _mail = unreadMail;
       _dingtalk = dingtalkUnread;
       _notifications = notificationUnread;
+      _pendingApprovals = ApprovalService().pendingCount;
       _schedule = events.where((event) => !eventHasEnded(event)).length;
       _todos = todos.length;
       _projects = projects.length;
@@ -285,7 +301,7 @@ class _SpaceScreenState extends State<SpaceScreen> {
     final allGroups = buildSpaceCatalog(
       mailCount: _mail,
       dingtalkCount: _dingtalk,
-      notificationCount: _notifications,
+      notificationCount: _notifications + _pendingApprovals,
       scheduleCount: _schedule,
       todoCount: _todos,
       projectCount: _projects,

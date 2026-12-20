@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../services/approval_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_widgets.dart';
 import 'appearance_screen.dart';
@@ -25,12 +26,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String _name = '';
   String _email = '';
   int _pendingMemories = 0;
+  int _pendingApprovals = 0;
   Map<String, dynamic>? _profile;
 
   @override
   void initState() {
     super.initState();
+    ApprovalService().addListener(_onApprovalsChanged);
+    _pendingApprovals = ApprovalService().pendingCount;
     _load();
+  }
+
+  @override
+  void dispose() {
+    ApprovalService().removeListener(_onApprovalsChanged);
+    super.dispose();
+  }
+
+  void _onApprovalsChanged() {
+    if (!mounted) return;
+    final count = ApprovalService().pendingCount;
+    if (count == _pendingApprovals) return;
+    setState(() => _pendingApprovals = count);
   }
 
   Future<void> _load() async {
@@ -56,6 +73,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           : (me?['username'] ?? '').toString();
       _email = (me?['email'] ?? '').toString();
       _pendingMemories = candidates.length;
+      _pendingApprovals = ApprovalService().pendingCount;
     });
   }
 
@@ -318,7 +336,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           icon: Icons.notifications_none_rounded,
                           color: palette.success,
                           title: '通知与提醒',
-                          value: '已开启',
+                          badge: _pendingApprovals > 0
+                              ? '$_pendingApprovals 待审批'
+                              : null,
+                          value: _pendingApprovals > 0 ? null : '已开启',
                           onTap: () => _push(const NotificationsScreen()),
                         ),
                       ],
@@ -395,7 +416,8 @@ class _Group extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionHeader(title: title, padding: const EdgeInsets.fromLTRB(2, 0, 2, 5)),
+        SectionHeader(
+            title: title, padding: const EdgeInsets.fromLTRB(2, 0, 2, 5)),
         AppCard(
           padding: EdgeInsets.zero,
           child: Column(

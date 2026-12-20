@@ -410,4 +410,21 @@ async def decide_approval(
 
     if run_id is not None:
         runner.enqueue_run(run_id)
+    try:
+        from core.wschannel.hub import host_channel
+
+        await host_channel.broadcast(
+            user["id"],
+            "approvals",
+            {
+                "type": "approval_decided",
+                "approval_id": approval.id,
+                "run_id": approval.run_id,
+                "status": approval.status,
+                "approved": bool(payload.approved),
+                "remember": bool(payload.remember),
+            },
+        )
+    except Exception as e:
+        log.warning(f"[approvals] decision broadcast failed: {e}")
     return approval

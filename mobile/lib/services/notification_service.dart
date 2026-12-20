@@ -13,8 +13,11 @@ class NotificationService {
   NotificationService._();
 
   /// Start listening. [onNotification] is called with title/body when a new
-  /// notification arrives.
-  Future<void> start(Function(String title, String body) onNotification) async {
+  /// notification arrives; [onMessage] receives the raw payload first.
+  Future<void> start(
+    Function(String title, String body) onNotification, {
+    void Function(Map<String, dynamic> msg)? onMessage,
+  }) async {
     _stopped = false;
     await _sub?.cancel();
     final host = HostChannelService();
@@ -22,6 +25,7 @@ class NotificationService {
     if (_stopped) return;
     _sub = host.stream.listen((msg) {
       if (msg['channel'] != 'notifications') return;
+      onMessage?.call(msg);
       final title = (msg['title'] as String?) ?? '新通知';
       final body = (msg['body'] as String?) ?? '';
       onNotification(title, body);

@@ -1,15 +1,17 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/approval.dart';
 import '../models/chat_session.dart';
 import '../services/api_service.dart';
+import '../services/approval_service.dart';
 import '../services/bot_selection_service.dart';
 import '../services/speech_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/approval_card.dart';
 import 'bots_screen.dart';
 import 'voice_chat_screen.dart';
 import '../widgets/chat_bubble.dart';
@@ -65,8 +67,7 @@ class _ChatScreenState extends State<ChatScreen> {
   StreamSubscription<Map<String, dynamic>>? _streamSub;
   Completer<void>? _streamDone;
   final ValueNotifier<bool> _canSend = ValueNotifier(false);
-  final List<Map<String, dynamic>> _approvals = [];
-  final Set<int> _decidingApprovalIds = {};
+  final ApprovalService _approvalService = ApprovalService();
   final Map<int, _Message> _approvalMessages = {};
   final List<int> _queuedResumeRuns = [];
 
@@ -82,8 +83,9 @@ class _ChatScreenState extends State<ChatScreen> {
     _title = widget.title;
     _scroll.addListener(_onScroll);
     _input.addListener(_onInputChanged);
+    _approvalService.addListener(_onApprovalsChanged);
     _bootstrap();
-    unawaited(_loadApprovals());
+    unawaited(_approvalService.refresh());
     if (widget.initialQuery != null && widget.initialQuery!.isNotEmpty) {
       _input.text = widget.initialQuery!;
       WidgetsBinding.instance.addPostFrameCallback((_) => _send());
@@ -336,7 +338,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _oldestId = null;
     });
     await _loadHistory();
-    unawaited(_loadApprovals());
+    unawaited(_approvalService.refresh());
   }
 
   List<_Message> _messagesFromRows(List<Map<String, dynamic>> rows) {
@@ -434,76 +436,47 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Map<String, dynamic>? _normalizeApproval(Map<String, dynamic> raw) {
-    final rawId = raw['approval_id'] ?? raw['id'];
-    final id = rawId is num ? rawId.toInt() : int.tryParse('${rawId ?? ''}');
-    if (id == null) return null;
-    final rawRunId = raw['run_id'];
-    final runId =
-        rawRunId is num ? rawRunId.toInt() : int.tryParse('${rawRunId ?? ''}');
-    return {
-      'id': id,
-      'run_id': runId,
-      'tool_name': (raw['tool'] ?? raw['tool_name'] ?? '工具').toString(),
-      'reason': (raw['reason'] ?? '').toString(),
-      'risk_level': (raw['risk'] ?? raw['risk_level'] ?? '').toString(),
-      'arguments': raw['arguments'],
-    };
-  }
-
-  void _upsertApproval(Map<String, dynamic> raw) {
-    final item = _normalizeApproval(raw);
-    if (item == null) return;
-    final id = item['id'] as int;
-    final index = _approvals.indexWhere((entry) => (entry['id'] as int?) == id);
-    if (index >= 0) {
-      _approvals[index] = {..._approvals[index], ...item};
-    } else {
-      _approvals.insert(0, item);
-    }
-  }
-
-  Future<void> _loadApprovals() async {
-    try {
-      final rows = await ApiService().pendingApprovals();
-      if (!mounted) return;
-      final normalized = <Map<String, dynamic>>[];
-      for (final row in rows) {
-        final item = _normalizeApproval(row);
-        if (item != null) normalized.add(item);
+  void _onApprovalsChanged() {
+    if (!mounted) return;
+    // Mark chat bubbles whose approval was handled on another device.
+    final staleIds = _approvalMessages.keys
+        .where((id) => !_approvalService.contains(id) &&
+            !_approvalService.isDeciding(id))
+        .toList();
+    for (final id in staleIds) {
+      final target = _approvalMessages.remove(id);
+      if (target != null && _messages.contains(target)) {
+        final trimmed = target.text.trim();
+        if (trimmed.isEmpty || trimmed.startsWith('🔐')) {
+          target.text = '🔐 已在其他设备处理';
+        } else {
+          target.text = '${target.text}\n\n🔐 已在其他设备处理';
+        }
       }
-      setState(() {
-        _approvals
-          ..clear()
-          ..addAll(normalized);
-      });
-    } catch (_) {
-      // Approval fetch is best-effort; live events still surface new requests.
     }
+    setState(() {});
   }
 
   Future<void> _decideApproval(
-    Map<String, dynamic> approval, {
+    PendingApproval approval, {
     required bool approved,
     bool remember = false,
   }) async {
-    final id = approval['id'];
-    if (id is! int || _decidingApprovalIds.contains(id)) return;
-    final tool = (approval['tool_name'] ?? '工具').toString();
-    setState(() => _decidingApprovalIds.add(id));
+    if (_approvalService.isDeciding(approval.id)) return;
+    final target = _approvalMessages.remove(approval.id);
     try {
-      await ApiService().decideApproval(
-        id,
+      await _approvalService.decide(
+        approval,
         approved: approved,
         remember: remember,
       );
       if (!mounted) return;
-      final target = _approvalMessages.remove(id);
-      final label =
-          approved ? (remember ? '总是允许「$tool」' : '已允许「$tool」') : '已拒绝「$tool」';
+      final label = approved
+          ? (remember
+              ? '总是允许「${approval.toolName}」'
+              : '已允许「${approval.toolName}」')
+          : '已拒绝「${approval.toolName}」';
       setState(() {
-        _decidingApprovalIds.remove(id);
-        _approvals.removeWhere((entry) => entry['id'] == id);
         if (target != null && _messages.contains(target)) {
           final trimmed = target.text.trim();
           if (trimmed.isEmpty || trimmed.startsWith('🔐')) {
@@ -513,15 +486,11 @@ class _ChatScreenState extends State<ChatScreen> {
           }
         }
       });
-      final runId = approval['run_id'];
-      if (runId is int) {
-        await _resumeRun(runId);
-      } else {
-        await _loadApprovals();
+      if (approval.runId != null) {
+        await _resumeRun(approval.runId!);
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _decidingApprovalIds.remove(id));
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -529,7 +498,7 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ),
       );
-      await _loadApprovals();
+      unawaited(_approvalService.refresh());
     }
   }
 
@@ -570,15 +539,13 @@ class _ChatScreenState extends State<ChatScreen> {
             _scrollToBottom();
           }
         } else if (type == 'approval' || type == 'approval_required') {
-          if (!mounted) return;
-          setState(() {
-            _upsertApproval(event);
-            final item = _normalizeApproval(event);
-            if (item != null) {
-              _approvalMessages[item['id'] as int] = assistant;
-            }
-          });
-          _scrollToBottom();
+          final item = PendingApproval.tryParse(event);
+          if (item == null) return;
+          _approvalMessages[item.id] = assistant;
+          if (mounted) {
+            _approvalService.upsert(item);
+            _scrollToBottom();
+          }
         } else if (type == 'error') {
           streamError = (event['content'] ?? '继续执行失败').toString();
         } else if (type == 'done') {
@@ -625,7 +592,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted) setState(() => _loading = false);
       _streamSub = null;
       _streamDone = null;
-      await _loadApprovals();
+      unawaited(_approvalService.refresh());
       _drainResumeQueue();
     }
   }
@@ -707,16 +674,15 @@ class _ChatScreenState extends State<ChatScreen> {
             _scrollToBottom();
           }
         } else if (type == 'approval_required' || type == 'approval') {
-          final item = _normalizeApproval(event);
+          final item = PendingApproval.tryParse(event);
           if (item == null) return;
-          approvalTool = item['tool_name']?.toString();
-          approvalReason = item['reason']?.toString();
-          if (!mounted) return;
-          setState(() {
-            _upsertApproval(item);
-            _approvalMessages[item['id'] as int] = assistant;
-          });
-          _scrollToBottom();
+          approvalTool = item.toolName;
+          approvalReason = item.reason;
+          _approvalMessages[item.id] = assistant;
+          if (mounted) {
+            _approvalService.upsert(item);
+            _scrollToBottom();
+          }
         } else if (type == 'error') {
           streamError = (event['content'] ?? '生成失败').toString();
         }
@@ -1265,6 +1231,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _streamSub?.cancel();
     final done = _streamDone;
     if (done != null && !done.isCompleted) done.complete();
+    _approvalService.removeListener(_onApprovalsChanged);
     _scroll.removeListener(_onScroll);
     _input.removeListener(_onInputChanged);
     _canSend.dispose();
@@ -1481,7 +1448,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   ],
                 ),
               ),
-              if (_approvals.isNotEmpty) _buildApprovalPanel(palette),
+              if (_approvalService.approvals.isNotEmpty)
+                _buildApprovalPanel(palette, _approvalService.approvals),
               _buildComposer(palette),
             ],
           ),
@@ -1717,198 +1685,31 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Widget _buildApprovalPanel(AppPalette palette) {
+  Widget _buildApprovalPanel(
+    AppPalette palette,
+    List<PendingApproval> approvals,
+  ) {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxHeight: 300),
       child: ListView.builder(
         shrinkWrap: true,
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-        itemCount: _approvals.length,
-        itemBuilder: (context, index) =>
-            _buildApprovalCard(palette, _approvals[index]),
-      ),
-    );
-  }
-
-  Widget _buildApprovalCard(
-    AppPalette palette,
-    Map<String, dynamic> approval,
-  ) {
-    final id = approval['id'] as int;
-    final tool = (approval['tool_name'] ?? '工具').toString();
-    final reason = (approval['reason'] ?? '').toString().trim();
-    final risk = (approval['risk_level'] ?? '').toString().trim();
-    final deciding = _decidingApprovalIds.contains(id);
-    final arguments = approval['arguments'];
-    var argsText = '';
-    if (arguments is Map && arguments.isNotEmpty) {
-      try {
-        argsText = const JsonEncoder.withIndent('  ').convert(arguments);
-      } catch (_) {
-        argsText = arguments.toString();
-      }
-      if (argsText.length > 500) {
-        argsText = '${argsText.substring(0, 500)}…';
-      }
-    }
-    const amber = Color(0xFFD97706);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: amber.withValues(alpha: 0.45)),
-        boxShadow: [
-          BoxShadow(
-            color: palette.ink.withValues(alpha: 0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.lock_outline_rounded, size: 16, color: amber),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  '需要审批 · $tool',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: palette.ink,
-                  ),
-                ),
-              ),
-              if (risk.isNotEmpty)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: amber.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    risk,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: amber,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          if (reason.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              reason,
-              style:
-                  TextStyle(fontSize: 11.5, height: 1.4, color: palette.muted),
+        itemCount: approvals.length,
+        itemBuilder: (context, index) {
+          final approval = approvals[index];
+          final deciding = _approvalService.isDeciding(approval.id);
+          return ApprovalCard(
+            approval: approval,
+            deciding: deciding,
+            onApprove: () => _decideApproval(approval, approved: true),
+            onAlwaysApprove: () => _decideApproval(
+              approval,
+              approved: true,
+              remember: true,
             ),
-          ],
-          if (argsText.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              decoration: BoxDecoration(
-                color: palette.background.withValues(alpha: 0.75),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: palette.line.withValues(alpha: 0.7)),
-              ),
-              child: Text(
-                argsText,
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  height: 1.35,
-                  fontFamily: 'monospace',
-                  color: palette.muted,
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: deciding
-                      ? null
-                      : () => _decideApproval(approval, approved: false),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    foregroundColor: const Color(0xFFDC2626),
-                    side: const BorderSide(color: Color(0xFFFECACA)),
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  child: const Text('拒绝'),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: deciding
-                      ? null
-                      : () => _decideApproval(
-                            approval,
-                            approved: true,
-                            remember: true,
-                          ),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    foregroundColor: palette.primary,
-                    side: BorderSide(
-                        color: palette.primary.withValues(alpha: 0.35)),
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  child: const Text('总是允许'),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: FilledButton(
-                  onPressed: deciding
-                      ? null
-                      : () => _decideApproval(approval, approved: true),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    backgroundColor: palette.primary,
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  child: deciding
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Text('允许'),
-                ),
-              ),
-            ],
-          ),
-        ],
+            onReject: () => _decideApproval(approval, approved: false),
+          );
+        },
       ),
     );
   }

@@ -3,9 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../models/approval.dart';
 import '../services/api_service.dart';
+import '../services/approval_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/approval_card.dart';
 
 /// Live view of one BotRun: steps, token stream, approvals and controls.
 class AgentRunScreen extends StatefulWidget {
@@ -27,7 +30,6 @@ class _AgentRunScreenState extends State<AgentRunScreen> {
   Map<String, dynamic>? _approval;
   StreamSubscription<Map<String, dynamic>>? _sub;
   bool _loading = true;
-  bool _deciding = false;
 
   @override
   void initState() {
@@ -104,9 +106,8 @@ class _AgentRunScreenState extends State<AgentRunScreen> {
             _steps[index] = step;
           } else {
             _steps.add(step);
-            _steps.sort((a, b) =>
-                ((a['seq'] as num?)?.toInt() ?? 0)
-                    .compareTo((b['seq'] as num?)?.toInt() ?? 0));
+            _steps.sort((a, b) => ((a['seq'] as num?)?.toInt() ?? 0)
+                .compareTo((b['seq'] as num?)?.toInt() ?? 0));
           }
           if (step['step_type'] == 'approval' &&
               step['status'] == 'pending' &&
@@ -146,13 +147,14 @@ class _AgentRunScreenState extends State<AgentRunScreen> {
     }
   }
 
-  Future<void> _decide(bool approved, {bool remember = false}) async {
-    final approvalId = (_approval?['approval_id'] as num?)?.toInt();
-    if (approvalId == null) return;
-    setState(() => _deciding = true);
+  Future<void> _decide(
+    PendingApproval approval, {
+    required bool approved,
+    bool remember = false,
+  }) async {
     try {
-      await ApiService().decideApproval(
-        approvalId,
+      await ApprovalService().decide(
+        approval,
         approved: approved,
         remember: remember,
       );
@@ -162,10 +164,12 @@ class _AgentRunScreenState extends State<AgentRunScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('审批失败：${e.toString().replaceFirst('Exception: ', '')}')),
+        SnackBar(
+          content: Text(
+            '审批失败：${e.toString().replaceFirst('Exception: ', '')}',
+          ),
+        ),
       );
-    } finally {
-      if (mounted) setState(() => _deciding = false);
     }
   }
 
@@ -213,7 +217,8 @@ class _AgentRunScreenState extends State<AgentRunScreen> {
             ),
             Expanded(
               child: _loading
-                  ? Center(child: CircularProgressIndicator(color: palette.primary))
+                  ? Center(
+                      child: CircularProgressIndicator(color: palette.primary))
                   : RefreshIndicator(
                       onRefresh: () async {
                         await _loadDetail();
@@ -225,9 +230,32 @@ class _AgentRunScreenState extends State<AgentRunScreen> {
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                         children: [
                           _statusCard(palette),
-                          if (_approval != null) ...[
+                          if (_approval != null &&
+                              PendingApproval.tryParse(_approval!) != null) ...[
                             const SizedBox(height: 10),
-                            _approvalCard(palette),
+                            Builder(builder: (context) {
+                              final approval =
+                                  PendingApproval.tryParse(_approval!)!;
+                              return ApprovalCard(
+                                approval: approval,
+                                deciding:
+                                    ApprovalService().isDeciding(approval.id),
+                                onApprove: () => _decide(
+                                  approval,
+                                  approved: true,
+                                ),
+                                onAlwaysApprove: () => _decide(
+                                  approval,
+                                  approved: true,
+                                  remember: true,
+                                ),
+                                onReject: () => _decide(
+                                  approval,
+                                  approved: false,
+                                ),
+                                maxArgumentsLines: 10,
+                              );
+                            }),
                           ],
                           if (_error != null) ...[
                             const SizedBox(height: 10),
@@ -309,90 +337,6 @@ class _AgentRunScreenState extends State<AgentRunScreen> {
     );
   }
 
-  Widget _approvalCard(AppPalette palette) {
-    final tool = (_approval?['tool'] ?? '工具').toString();
-    final reason = (_approval?['reason'] ?? '').toString();
-    final args = _approval?['arguments'];
-    final argsText = args is Map ? const JsonEncoder.withIndent('  ').convert(args) : '';
-    return AppCard(
-      color: palette.accent.withValues(alpha: 0.08),
-      borderColor: palette.accent.withValues(alpha: 0.35),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.lock_outline_rounded, size: 16, color: palette.accent),
-              const SizedBox(width: 5),
-              Text(
-                '需要审批 · $tool',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: palette.accent,
-                ),
-              ),
-            ],
-          ),
-          if (reason.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              reason,
-              style: TextStyle(fontSize: 11.5, color: palette.ink),
-            ),
-          ],
-          if (argsText.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: palette.background,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                argsText.length > 800 ? '${argsText.substring(0, 800)}…' : argsText,
-                maxLines: 10,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  height: 1.5,
-                  fontFamily: 'monospace',
-                  color: palette.ink,
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton(
-                  onPressed: _deciding ? null : () => _decide(true),
-                  child: const Text('允许一次'),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _deciding ? null : () => _decide(true, remember: true),
-                  child: const Text('总是允许'),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _deciding ? null : () => _decide(false),
-                  child: const Text('拒绝'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _outputCard(AppPalette palette) {
     return AppCard(
       child: Column(
@@ -462,11 +406,13 @@ class _StepCard extends StatelessWidget {
     final palette = AppPalette.of(context);
     final status = (step['status'] ?? '').toString();
     final type = (step['step_type'] ?? step['type'] ?? 'tool').toString();
-    final tool = (step['tool'] ?? (type == 'approval' ? '审批' : '步骤')).toString();
+    final tool =
+        (step['tool'] ?? (type == 'approval' ? '审批' : '步骤')).toString();
     final content = (step['content'] ?? '').toString();
     final arguments = step['arguments'];
-    final argsText =
-        arguments is Map ? const JsonEncoder.withIndent('  ').convert(arguments) : '';
+    final argsText = arguments is Map
+        ? const JsonEncoder.withIndent('  ').convert(arguments)
+        : '';
     final running = status == 'running';
     final isApproval = type == 'approval';
     final color = status == 'error' || status == 'denied'
@@ -515,10 +461,8 @@ class _StepCard extends StatelessWidget {
           style: TextStyle(fontSize: 10, color: palette.muted),
         ),
         children: [
-          if (argsText.isNotEmpty)
-            _block(palette, '参数', argsText),
-          if (content.isNotEmpty)
-            _block(palette, '结果', content),
+          if (argsText.isNotEmpty) _block(palette, '参数', argsText),
+          if (content.isNotEmpty) _block(palette, '结果', content),
         ],
       ),
     );

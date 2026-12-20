@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/opencode_models.dart';
+import '../services/approval_service.dart';
 import '../services/local_reminder_service.dart';
 import '../services/meeting_job_monitor.dart';
 import '../services/notification_router.dart';
@@ -10,6 +11,7 @@ import '../services/refresh_bus.dart';
 import '../widgets/navigation_shell.dart';
 import 'chat_screen.dart';
 import 'meeting_minutes_screen.dart';
+import 'notifications_screen.dart';
 import 'opencode_session_screen.dart';
 import 'profile_screen.dart';
 import 'space_screen.dart';
@@ -36,7 +38,11 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    NotificationService().start(_showNotification);
+    ApprovalService().start();
+    NotificationService().start(
+      _showNotification,
+      onMessage: _onRealtimeMessage,
+    );
     LocalReminderService().syncAll();
     _runMonitor.onCompleted = _onRunCompleted;
     _runMonitor.onPermission = _onPermission;
@@ -58,6 +64,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _meetingMonitor.onCompleted = null;
     _meetingMonitor.stop();
     NotificationService().stop();
+    ApprovalService().stop();
     super.dispose();
   }
 
@@ -151,12 +158,34 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _onRealtimeMessage(Map<String, dynamic> msg) {
+    if (msg['type'] == 'approval_required') {
+      ApprovalService().refresh();
+      RefreshBus.bump('space');
+    }
+  }
+
   void _showNotification(String title, String body) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    final isApproval = title.contains('审批');
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
       SnackBar(
         content: Text(body.isEmpty ? title : '$title\n$body'),
-        duration: const Duration(seconds: 4),
+        duration: Duration(seconds: isApproval ? 6 : 4),
+        action: isApproval
+            ? SnackBarAction(
+                label: '查看',
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const NotificationsScreen(),
+                    ),
+                  );
+                },
+              )
+            : null,
       ),
     );
   }
