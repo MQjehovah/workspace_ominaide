@@ -125,23 +125,21 @@
           <div class="card-body">
             <div v-if="activitySuggestions.length" class="suggestion-list">
               <div v-for="s in activitySuggestions" :key="s.id" class="suggestion-item">
-                <div class="suggestion-top">
-                  <div class="suggestion-main">
-                    <div class="suggestion-title">
-                      {{ s.title }}
-                      <el-tag size="small" style="margin-left:6px">{{ s.source === 'memory' ? '记忆' : '提醒' }}</el-tag>
-                    </div>
-                    <div v-if="s.reason" class="suggestion-reason">{{ s.reason }}</div>
-                    <div v-if="s.evidence?.quote" class="suggestion-reason">“{{ s.evidence.quote }}”</div>
+                <div class="suggestion-main">
+                  <div class="suggestion-title">
+                    {{ s.title }}
+                    <el-tag size="small" style="margin-left:6px">{{ s.source === 'memory' ? '记忆' : '提醒' }}</el-tag>
                   </div>
-                  <div class="suggestion-actions">
-                    <el-button link type="primary" size="small" @click="acceptProposal(s)">
-                      {{ s.primary_action?.kind === 'create_todo' ? '执行' : '接受' }}
-                    </el-button>
-                    <el-button link size="small" @click="dismissProposal(s)">忽略</el-button>
-                  </div>
+                  <div v-if="s.reason" class="suggestion-reason">{{ s.reason }}</div>
+                  <div v-if="s.evidence?.quote" class="suggestion-reason">“{{ s.evidence.quote }}”</div>
                 </div>
-                <ProposalReply :proposal="s" @updated="updateProposal" />
+                <div class="suggestion-actions">
+                  <el-button link type="primary" size="small" @click="acceptProposal(s)">
+                    {{ s.primary_action?.kind === 'create_todo' ? '执行' : '接受' }}
+                  </el-button>
+                  <ProposalReply :proposal="s" @updated="updateProposal" />
+                  <el-button link size="small" @click="dismissProposal(s)">忽略</el-button>
+                </div>
               </div>
             </div>
             <div v-else class="empty">
@@ -464,12 +462,12 @@ onUnmounted(() => {
 .activity-meta { font-size: 11px; color: #a0a4ad; margin-top: 2px; }
 
 .suggestion-list { display: flex; flex-direction: column; gap: 8px; }
-.suggestion-item { display: flex; flex-direction: column; padding: 10px; border: 1px solid #eef0f4; border-radius: 10px; background: #fafbfd; }
-.suggestion-top { display: flex; align-items: flex-start; gap: 10px; width: 100%; }
+.suggestion-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border: 1px solid #eef0f4; border-radius: 10px; background: #fafbfd; }
 .suggestion-main { flex: 1; min-width: 0; }
 .suggestion-title { font-size: 13px; font-weight: 600; color: #2c3550; }
 .suggestion-reason { margin-top: 3px; font-size: 11.5px; line-height: 1.5; color: #909399; }
 .suggestion-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; flex-shrink: 0; }
+.suggestion-actions :deep(.el-button + .el-button) { margin-left: 0; }
 
 .quick-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .quick-item { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 14px 8px; border-radius: 11px; border: 1px solid #eef0f4; background: #fafbfd; color: #4b5563; font-size: 12px; cursor: pointer; transition: all .15s; }

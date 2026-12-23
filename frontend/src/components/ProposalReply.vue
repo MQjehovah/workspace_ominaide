@@ -1,47 +1,72 @@
 <template>
-  <div class="proposal-reply">
-    <div v-if="thread.length" class="reply-thread">
-      <div
-        v-for="(item, index) in thread"
-        :key="index"
-        class="reply-msg"
-        :class="item.role === 'user' ? 'user' : 'assistant'"
-      >
-        <span class="reply-role">{{ item.role === 'user' ? '我' : '助手' }}</span>
-        <div class="reply-content">{{ item.content }}</div>
+  <el-popover
+    v-model:visible="visible"
+    placement="bottom-end"
+    :width="340"
+    trigger="click"
+    popper-class="proposal-reply-popover"
+    :show-arrow="false"
+  >
+    <template #reference>
+      <el-button link type="primary" size="small" :icon="ChatDotRound">
+        回复<span v-if="thread.length"> ({{ thread.length }})</span>
+      </el-button>
+    </template>
+
+    <div class="reply-pop">
+      <div class="reply-pop-hd">
+        <span class="reply-pop-title">回复提案</span>
+        <span class="reply-pop-sub">助手会结合提案内容直接处理</span>
       </div>
-    </div>
-    <div class="reply-input-row">
+
+      <div v-if="thread.length" class="reply-thread">
+        <div
+          v-for="(item, index) in thread"
+          :key="index"
+          class="reply-msg"
+          :class="item.role === 'user' ? 'user' : 'assistant'"
+        >
+          <span class="reply-role">{{ item.role === 'user' ? '我' : '助手' }}</span>
+          <div class="reply-content">{{ item.content }}</div>
+        </div>
+      </div>
+      <div v-else class="reply-empty">告诉助手你想怎么处理这条提案</div>
+
       <el-input
         v-model="text"
         type="textarea"
-        :autosize="{ minRows: 1, maxRows: 4 }"
+        :autosize="{ minRows: 2, maxRows: 4 }"
         resize="none"
-        placeholder="回复提案，让助手直接处理…"
+        placeholder="例如：改成明天下午 3 点提醒我"
         @keydown.ctrl.enter.prevent="send"
         @keydown.meta.enter.prevent="send"
       />
-      <el-button
-        type="primary"
-        size="small"
-        :loading="sending"
-        :disabled="!text.trim()"
-        @click="send"
-      >
-        发送
-      </el-button>
+      <div class="reply-pop-actions">
+        <span class="reply-hint">Ctrl / ⌘ + Enter 发送</span>
+        <el-button
+          type="primary"
+          size="small"
+          :loading="sending"
+          :disabled="!text.trim()"
+          @click="send"
+        >
+          发送
+        </el-button>
+      </div>
     </div>
-  </div>
+  </el-popover>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { ChatDotRound } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import client from '@/api/client'
 
 const props = defineProps<{ proposal: any }>()
 const emit = defineEmits<{ (e: 'updated', proposal: any): void }>()
 
+const visible = ref(false)
 const text = ref('')
 const sending = ref(false)
 
@@ -71,17 +96,36 @@ async function send() {
 </script>
 
 <style scoped>
-.proposal-reply {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed #e6e8ef;
-  width: 100%;
-}
-.reply-thread {
+.reply-pop {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  margin-bottom: 7px;
+  gap: 9px;
+}
+.reply-pop-hd {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.reply-pop-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #2c3550;
+}
+.reply-pop-sub {
+  font-size: 11px;
+  color: #909399;
+}
+.reply-thread {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #eef0f4;
 }
 .reply-msg {
   display: flex;
@@ -100,7 +144,7 @@ async function send() {
   color: #4f46e5;
 }
 .reply-msg.assistant .reply-role {
-  background: #f1f5f9;
+  background: #eef2f7;
   color: #64748b;
 }
 .reply-content {
@@ -113,18 +157,37 @@ async function send() {
   color: #2c3550;
   font-weight: 500;
 }
-.reply-input-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
+.reply-empty {
+  padding: 10px 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #909399;
+  font-size: 12px;
+  text-align: center;
 }
-.reply-input-row :deep(.el-textarea) {
-  flex: 1;
-}
-.reply-input-row :deep(.el-textarea__inner) {
+.reply-pop :deep(.el-textarea__inner) {
   border-radius: 8px;
   font-size: 12px;
-  line-height: 1.5;
-  padding: 6px 9px;
+  line-height: 1.55;
+  padding: 7px 9px;
+}
+.reply-pop-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.reply-hint {
+  font-size: 10.5px;
+  color: #b0b5bd;
+}
+</style>
+
+<style>
+.proposal-reply-popover.el-popover {
+  border-radius: 12px;
+  padding: 12px;
+  max-width: calc(100vw - 24px);
+  box-shadow: 0 14px 40px -12px rgba(30, 41, 59, .28);
 }
 </style>
