@@ -51,6 +51,8 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
   bool _error = false;
   int _loadToken = 0;
   DateTime? _lastLoadAt;
+  final Map<int, TextEditingController> _replyControllers = {};
+  final Set<int> _replyingProposals = {};
   late final ValueNotifier<int> _refresh = RefreshBus.signal('workbench');
 
   @override
@@ -74,6 +76,9 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
   void dispose() {
     _refresh.removeListener(_onRefreshSignal);
     _chatController.dispose();
+    for (final controller in _replyControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -160,8 +165,7 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
     if (!mounted || token != _loadToken) return;
 
     final me = results[1] as Map<String, dynamic>?;
-    final proposals =
-        (results[2] as List<Map<String, dynamic>>?) ?? const [];
+    final proposals = (results[2] as List<Map<String, dynamic>>?) ?? const [];
     setState(() {
       _error = results[0] == null && summary.isEmpty;
       _applySummary(summary);
@@ -199,12 +203,12 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
     try {
       final action = item['primary_action'];
       final hasAction = action is Map && action['kind'] == 'create_todo';
-      final ok = await ApiService().actProposal(id, hasAction ? 'execute' : 'accept');
+      final ok =
+          await ApiService().actProposal(id, hasAction ? 'execute' : 'accept');
       if (!ok) throw Exception('处理失败');
       if (!mounted) return;
       setState(() {
-        _proposals =
-            _proposals.where((e) => e['id'] != id).toList();
+        _proposals = _proposals.where((e) => e['id'] != id).toList();
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已处理提案')),
@@ -224,11 +228,50 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
       await ApiService().actProposal(id, 'dismiss');
       if (!mounted) return;
       setState(() {
-        _proposals =
-            _proposals.where((e) => e['id'] != id).toList();
+        _proposals = _proposals.where((e) => e['id'] != id).toList();
       });
     } catch (_) {
       // Keep the item when the request fails.
+    }
+  }
+
+  TextEditingController _replyController(int id) {
+    return _replyControllers.putIfAbsent(id, TextEditingController.new);
+  }
+
+  Future<void> _replyProposal(Map<String, dynamic> item) async {
+    final id = item['id'];
+    if (id is! int || _replyingProposals.contains(id)) return;
+    final controller = _replyController(id);
+    final message = controller.text.trim();
+    if (message.isEmpty) return;
+    setState(() => _replyingProposals.add(id));
+    try {
+      final result = await ApiService().replyProposal(id, message);
+      if (!mounted) return;
+      controller.clear();
+      final updatedRaw = result['proposal'];
+      final updated = updatedRaw is Map
+          ? updatedRaw.map((key, value) => MapEntry(key.toString(), value))
+          : <String, dynamic>{...item, 'thread': result['thread'] ?? []};
+      setState(() {
+        _proposals = _proposals
+            .map((entry) => entry['id'] == id ? updated : entry)
+            .toList();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '发送失败: ${e.toString().replaceFirst('Exception: ', '')}',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _replyingProposals.remove(id));
+      }
     }
   }
 
@@ -774,7 +817,9 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
               ),
               ListTile(
                 leading: Icon(
-                  hasAction ? Icons.playlist_add_check_rounded : Icons.add_task_rounded,
+                  hasAction
+                      ? Icons.playlist_add_check_rounded
+                      : Icons.add_task_rounded,
                   color: palette.primary,
                 ),
                 title: Text(hasAction ? '执行建议' : '创建待办'),
@@ -810,106 +855,255 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
     final confidence = (item['confidence'] as num?)?.toDouble() ?? 0.5;
     final color = _suggestionKindColor(palette, kind);
     final hasAction = _suggestionHasAction(item);
-    return GestureDetector(
-        onTap: () => _showActivityActions(item),
-        child: AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(_suggestionKindIcon(kind), size: 11, color: color),
-                        const SizedBox(width: 4),
-                        Text(
-                          _suggestionKindLabel(kind),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: color,
+    final id = item['id'] is int ? item['id'] as int : -1;
+    final replying = _replyingProposals.contains(id);
+    final controller = _replyController(id);
+    final threadRaw = item['thread'] ??
+        (item['feedback'] is Map ? (item['feedback'] as Map)['thread'] : null);
+    final thread = threadRaw is List
+        ? threadRaw
+            .whereType<Map>()
+            .map((entry) =>
+                entry.map((key, value) => MapEntry(key.toString(), value)))
+            .toList()
+        : const <Map<String, dynamic>>[];
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _showActivityActions(item),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_suggestionKindIcon(kind),
+                              size: 11, color: color),
+                          const SizedBox(width: 4),
+                          Text(
+                            _suggestionKindLabel(kind),
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: color,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    confidence >= 0.75
-                        ? '高置信建议'
-                        : confidence >= 0.55
-                            ? '值得处理'
-                            : '参考建议',
-                    style: TextStyle(fontSize: 9.5, color: palette.muted),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.35,
-                  fontWeight: FontWeight.w700,
-                  color: palette.ink,
-                ),
-              ),
-              if (reason.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  reason,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.55,
-                    color: palette.muted,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 9),
-              Row(
-                children: [
-                  Icon(
-                    hasAction
-                        ? Icons.playlist_add_check_rounded
-                        : Icons.add_task_rounded,
-                    size: 13,
-                    color: hasAction ? color : palette.muted,
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      hasAction ? '可一键执行：创建待办' : '可转为待办继续跟进',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: hasAction ? color : palette.muted,
+                        ],
                       ),
                     ),
+                    const Spacer(),
+                    Text(
+                      confidence >= 0.75
+                          ? '高置信建议'
+                          : confidence >= 0.55
+                              ? '值得处理'
+                              : '参考建议',
+                      style: TextStyle(fontSize: 9.5, color: palette.muted),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.35,
+                    fontWeight: FontWeight.w700,
+                    color: palette.ink,
                   ),
+                ),
+                if (reason.isNotEmpty) ...[
+                  const SizedBox(height: 4),
                   Text(
-                    '点击处理',
-                    style: TextStyle(fontSize: 10, color: palette.muted),
+                    reason,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.55,
+                      color: palette.muted,
+                    ),
                   ),
-                  const SizedBox(width: 2),
-                  Icon(Icons.chevron_right_rounded,
-                      size: 15, color: palette.muted),
                 ],
+                const SizedBox(height: 9),
+                Row(
+                  children: [
+                    Icon(
+                      hasAction
+                          ? Icons.playlist_add_check_rounded
+                          : Icons.add_task_rounded,
+                      size: 13,
+                      color: hasAction ? color : palette.muted,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        hasAction ? '可一键执行：创建待办' : '可转为待办继续跟进',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: hasAction ? color : palette.muted,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '点击处理',
+                      style: TextStyle(fontSize: 10, color: palette.muted),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(Icons.chevron_right_rounded,
+                        size: 15, color: palette.muted),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (thread.isNotEmpty) ...[
+            const SizedBox(height: 9),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
+              decoration: BoxDecoration(
+                color: palette.background.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: palette.line.withValues(alpha: 0.7)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final msg in thread)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 5),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: msg['role'] == 'user'
+                                  ? palette.primarySoft
+                                  : palette.card,
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(color: palette.line),
+                            ),
+                            child: Text(
+                              msg['role'] == 'user' ? '我' : '助手',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                                color: msg['role'] == 'user'
+                                    ? palette.primary
+                                    : palette.muted,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              (msg['content'] ?? '').toString(),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.5,
+                                color: msg['role'] == 'user'
+                                    ? palette.ink
+                                    : palette.muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 9),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  minLines: 1,
+                  maxLines: 3,
+                  enabled: !replying,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _replyProposal(item),
+                  style: TextStyle(fontSize: 12, color: palette.ink),
+                  decoration: InputDecoration(
+                    hintText: '回复提案，让助手直接处理…',
+                    hintStyle: TextStyle(fontSize: 11.5, color: palette.muted),
+                    isDense: true,
+                    filled: true,
+                    fillColor: palette.background.withValues(alpha: 0.6),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 9,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: palette.line),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: palette.line),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: palette.primary),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: replying ? null : () => _replyProposal(item),
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: palette.primary,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: replying
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.send_rounded,
+                          size: 17,
+                          color: Colors.white,
+                        ),
+                ),
               ),
             ],
           ),
-        ),
-      );
+        ],
+      ),
+    );
   }
 
   Widget _buildProposalsCard(AppPalette palette) {
@@ -920,7 +1114,8 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 2),
           child: Row(
             children: [
-              Icon(Icons.auto_awesome_rounded, size: 16, color: palette.primary),
+              Icon(Icons.auto_awesome_rounded,
+                  size: 16, color: palette.primary),
               const SizedBox(width: 6),
               Text(
                 '活动分析',
@@ -933,7 +1128,8 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
               const Spacer(),
               if (_proposals.isNotEmpty)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(
                     color: palette.primarySoft,
                     borderRadius: BorderRadius.circular(10),

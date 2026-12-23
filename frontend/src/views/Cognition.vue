@@ -54,20 +54,23 @@
             <el-button @click="loadProposals">刷新</el-button>
           </div>
           <div v-for="p in proposals" :key="p.id" class="proposal">
-            <div>
-              <div class="proposal-title">
-                {{ p.title }}
-                <el-tag size="small" style="margin-left:6px">{{ p.source === 'memory' ? '记忆' : '提醒' }}</el-tag>
+            <div class="proposal-row">
+              <div>
+                <div class="proposal-title">
+                  {{ p.title }}
+                  <el-tag size="small" style="margin-left:6px">{{ p.source === 'memory' ? '记忆' : '提醒' }}</el-tag>
+                </div>
+                <div class="muted">{{ p.reason }}</div>
+                <div v-if="p.evidence?.quote" class="muted">“{{ p.evidence.quote }}”</div>
+                <div class="muted">置信度 {{ (p.confidence * 100).toFixed(0) }}% · {{ p.status }}</div>
               </div>
-              <div class="muted">{{ p.reason }}</div>
-              <div v-if="p.evidence?.quote" class="muted">“{{ p.evidence.quote }}”</div>
-              <div class="muted">置信度 {{ (p.confidence * 100).toFixed(0) }}% · {{ p.status }}</div>
+              <div>
+                <el-button size="small" type="primary" @click="actProposal(p, 'accept')">接受</el-button>
+                <el-button size="small" @click="actProposal(p, 'snooze')">稍后</el-button>
+                <el-button size="small" @click="actProposal(p, 'dismiss')">忽略</el-button>
+              </div>
             </div>
-            <div>
-              <el-button size="small" type="primary" @click="actProposal(p, 'accept')">接受</el-button>
-              <el-button size="small" @click="actProposal(p, 'snooze')">稍后</el-button>
-              <el-button size="small" @click="actProposal(p, 'dismiss')">忽略</el-button>
-            </div>
+            <ProposalReply :proposal="p" @updated="updateProposal" />
           </div>
           <el-empty v-if="!proposals.length" description="没有提案" />
         </div>
@@ -253,6 +256,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import client from '@/api/client'
+import ProposalReply from '@/components/ProposalReply.vue'
 
 const router = useRouter()
 
@@ -294,6 +298,10 @@ async function actProposal(p: any, action: string) {
     router.push(res.data.link)
   }
   await loadProposals()
+}
+function updateProposal(updated: any) {
+  const index = proposals.value.findIndex(x => x.id === updated.id)
+  if (index >= 0) proposals.value.splice(index, 1, updated)
 }
 async function loadGoals() {
   goals.value = (await client.get('/cognition/goals', { params: { status: 'all', limit: 100 } })).data
@@ -422,7 +430,8 @@ onMounted(refreshAll)
 .grid .page-card { padding: 16px; }
 .muted { color: #909399; font-size: 12px; }
 .row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid #f2f3f5; }
-.proposal { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #f2f3f5; }
+.proposal { padding: 12px 0; border-bottom: 1px solid #f2f3f5; }
+.proposal-row { display: flex; justify-content: space-between; gap: 12px; }
 .proposal-title { font-weight: 600; margin-bottom: 4px; }
 .goal-layout { display: grid; grid-template-columns: 300px 1fr; gap: 14px; }
 .goal { padding: 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }

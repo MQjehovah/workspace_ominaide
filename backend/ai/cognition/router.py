@@ -6,7 +6,7 @@ from fastapi.responses import Response
 from core.auth.dependencies import get_current_user
 from ai.cognition import authorization
 from ai.cognition.capabilities import capability_dict, list_capabilities
-from ai.cognition.proposals import act_proposal, get_proposal, list_proposals
+from ai.cognition.proposals import act_proposal, get_proposal, list_proposals, reply_proposal
 from ai.cognition import goals as goal_service
 from ai.cognition import orchestrator, planner
 from ai.cognition.agent_profiles import PROFILES
@@ -21,6 +21,7 @@ from ai.cognition.schemas import (
     HandoffRequest,
     ProposalAct,
     ProposalOut,
+    ProposalReply,
     TaskCreate,
     TaskOut,
     TaskUpdate,
@@ -112,6 +113,30 @@ async def proposal_act(
         proposal_id,
         action=payload.action,
         snooze_minutes=payload.snooze_minutes,
+    )
+    if result is None:
+        raise HTTPException(404, detail="Proposal not found")
+    return result
+
+
+@proposals_router.post("/{proposal_id}/reply")
+async def proposal_reply(
+    proposal_id: int,
+    payload: ProposalReply,
+    user: dict = Depends(get_current_user),
+):
+    from core.config.settings import settings
+
+    if not settings.llm_api_key:
+        raise HTTPException(status_code=400, detail="LLM API key not configured")
+    if not payload.message.strip():
+        raise HTTPException(status_code=400, detail="Reply message is required")
+    result = await reply_proposal(
+        user["id"],
+        proposal_id,
+        message=payload.message,
+        bot_id=payload.bot_id,
+        client_kind=(payload.client_kind or "web").lower(),
     )
     if result is None:
         raise HTTPException(404, detail="Proposal not found")

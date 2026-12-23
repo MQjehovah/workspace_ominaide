@@ -332,3 +332,81 @@ async def test_direct_mcp_call_requires_approval(client):
         headers=auth(token),
     )
     assert r.status_code == 409, r.text
+
+async def test_proposal_reply_runs_assistant_and_keeps_thread(client, monkeypatch):
+    token, user_id = await _new_user(client)
+    from ai.cognition.models import Proposal
+    from core.config.settings import settings
+    from core.database.session import async_session
+
+    async with async_session() as db:
+        row = Proposal(
+            user_id=user_id,
+            kind="follow_up",
+            title="跟进客户回复",
+            reason="客户昨天发来邮件",
+            status="new",
+        )
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        proposal_id = row.id
+
+    import ai.agent.loop as agent_loop
+    import plugins.chat.backend.router as chat_router
+
+    monkeypatch.setattr(settings, "llm_api_key", "test-key")
+    captured = {}
+
+    async def fake_build_messages(req, uid, **kwargs):
+        captured["context"] = kwargs.get("extra_system") or ""
+        history = [
+            {"role": m.role, "content": m.content}
+            for m in (req.history or [])
+        ]
+        return [
+            {"role": "system", "content": captured["context"]},
+            *history,
+            {"role": "user", "content": req.message},
+        ]
+
+    async def fake_run_agent(uid, messages, **kwargs):
+        captured["messages"] = messages
+        return "已根据你的要求生成回复草稿"
+
+    monkeypatch.setattr(chat_router, "build_messages", fake_build_messages)
+    monkeypatch.setattr(agent_loop, "run_agent", fake_run_agent)
+
+    r = await client.post(
+        f"/api/proposals/{proposal_id}/reply",
+        json={"message": "改成委婉一点，明天上午提醒我"},
+        headers=auth(token),
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["reply"] == "已根据你的要求生成回复草稿"
+    assert "跟进客户回复" in captured["context"]
+    assert any(
+        m.get("content") == "改成委婉一点，明天上午提醒我"
+        for m in captured["messages"]
+    )
+    proposal = body["proposal"]
+    assert proposal["thread"][-2]["role"] == "user"
+    assert proposal["thread"][-1]["role"] == "assistant"
+    assert proposal["feedback"]["last_action"] == "reply"
+    assert proposal["status"] == "new"
+
+    r = await client.post(
+        f"/api/proposals/{proposal_id}/reply",
+        json={"message": "再短一点"},
+        headers=auth(token),
+    )
+    assert r.status_code == 200, r.text
+    second = r.json()
+    assert len(second["thread"]) == 4
+    # The assistant sees the previous exchange under this proposal.
+    assert any(
+        m.get("role") == "assistant" and "回复草稿" in (m.get("content") or "")
+        for m in captured["messages"]
+    )
+

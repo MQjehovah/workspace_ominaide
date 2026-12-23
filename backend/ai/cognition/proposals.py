@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
@@ -57,6 +58,14 @@ def _primary(actions: list[dict] | None) -> dict | None:
     return actions[0] if actions else None
 
 
+def _feedback_thread(row: Proposal) -> list[dict]:
+    feedback = row.feedback if isinstance(row.feedback, dict) else {}
+    thread = feedback.get("thread") if isinstance(feedback, dict) else None
+    if not isinstance(thread, list):
+        return []
+    return [item for item in thread if isinstance(item, dict)]
+
+
 def _out(row: Proposal) -> dict:
     actions = row.actions if isinstance(row.actions, list) else []
     return {
@@ -79,6 +88,7 @@ def _out(row: Proposal) -> dict:
         "snooze_until": row.snooze_until,
         "goal_id": row.goal_id,
         "feedback": row.feedback,
+        "thread": _feedback_thread(row),
         "created_at": row.created_at,
         "updated_at": row.updated_at,
     }
@@ -464,3 +474,168 @@ async def act_proposal(
         await db.refresh(row)
         result["status"] = row.status
         return result
+
+def _proposal_context(row: Proposal) -> str:
+    actions = row.actions if isinstance(row.actions, list) else []
+    action_lines = []
+    for action in actions[:6]:
+        if not isinstance(action, dict):
+            continue
+        label = action.get("label") or action.get("kind") or action.get("key")
+        kind = action.get("kind") or ""
+        payload = action.get("payload") if isinstance(action.get("payload"), dict) else {}
+        detail = ""
+        if payload:
+            try:
+                detail = " " + json.dumps(payload, ensure_ascii=False)[:300]
+            except Exception:
+                detail = ""
+        action_lines.append(f"- {label}（{kind}）{detail}")
+    evidence = row.evidence if isinstance(row.evidence, dict) else {}
+    evidence_text = ""
+    if evidence:
+        try:
+            evidence_text = json.dumps(evidence, ensure_ascii=False)[:1500]
+        except Exception:
+            evidence_text = str(evidence)[:1500]
+    lines = [
+        "用户正在「提案」卡片下直接回复你，请你根据提案内容和用户回复直接处理。",
+        "如果系统工具可以完成用户意图，请直接调用工具执行；需要补充信息时简洁追问；不需要工具时直接给出明确答复。",
+        f"提案标题：{row.title}",
+        f"提案类型：{row.kind}；来源：{getattr(row, 'source', 'activity') or 'activity'}；当前状态：{row.status}",
+    ]
+    if row.reason:
+        lines.append(f"提案原因：{row.reason}")
+    if evidence_text:
+        lines.append(f"提案证据：{evidence_text}")
+    if action_lines:
+        lines.append("建议动作：\n" + "\n".join(action_lines))
+    return "\n".join(lines)[:6000]
+
+
+async def reply_proposal(
+    user_id: int,
+    proposal_id: int,
+    *,
+    message: str,
+    bot_id: int | None = None,
+    client_kind: str = "web",
+) -> dict | None:
+    """Let the user reply directly under a proposal and have the assistant handle it."""
+    from ai.agent.loop import run_agent
+    from ai.bots.context import (
+        reset_current_bot_id,
+        reset_current_client_kind,
+        reset_current_session_id,
+        set_current_bot_id,
+        set_current_client_kind,
+        set_current_session_id,
+    )
+    from ai.bots.registry import get_active_bot
+    from core.config.settings import settings
+    from plugins.chat.backend.router import build_messages
+    from plugins.chat.backend.schemas import ChatMessage, ChatRequest
+
+    async with async_session() as db:
+        row = (
+            await db.execute(
+                select(Proposal).where(
+                    Proposal.id == proposal_id,
+                    Proposal.user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            return None
+        thread = _feedback_thread(row)
+        history = [
+            {
+                "role": str(item.get("role") or "user"),
+                "content": str(item.get("content") or ""),
+            }
+            for item in thread[-20:]
+            if str(item.get("content") or "").strip()
+        ]
+        proposal_context = _proposal_context(row)
+        row_id = row.id
+        proposal_bot_id = row.bot_id
+
+    bot = await get_active_bot(user_id, bot_id or proposal_bot_id)
+    session_id = f"proposal-{row_id}"
+    req = ChatRequest(
+        message=message.strip(),
+        history=[ChatMessage(**item) for item in history],
+        session_id=session_id,
+        bot_id=bot.id,
+        client_kind=client_kind,
+    )
+    bot_token = set_current_bot_id(bot.id)
+    session_token = set_current_session_id(session_id)
+    client_token = set_current_client_kind(client_kind or "web")
+    try:
+        messages = await build_messages(
+            req,
+            user_id,
+            bot=bot,
+            extra_system=proposal_context,
+        )
+        reply = await run_agent(
+            user_id,
+            messages,
+            tools_filter=bot.allowed_tools,
+            max_turns=bot.max_turns or 60,
+            model=bot.model,
+            temperature=bot.temperature if bot.temperature is not None else 0.7,
+            bot=bot,
+            session_id=session_id,
+        )
+    finally:
+        reset_current_client_kind(client_token)
+        reset_current_session_id(session_token)
+        reset_current_bot_id(bot_token)
+
+    now = datetime.now()
+    async with async_session() as db:
+        row = (
+            await db.execute(
+                select(Proposal).where(
+                    Proposal.id == row_id,
+                    Proposal.user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            return None
+        feedback = dict(row.feedback) if isinstance(row.feedback, dict) else {}
+        thread = _feedback_thread(row)
+        stamp = now.isoformat(timespec="seconds")
+        thread.append({
+            "role": "user",
+            "content": message.strip(),
+            "created_at": stamp,
+        })
+        thread.append({
+            "role": "assistant",
+            "content": reply or "（无回复）",
+            "created_at": stamp,
+        })
+        feedback.update({
+            "thread": thread[-40:],
+            "last_action": "reply",
+            "replied_at": stamp,
+        })
+        row.feedback = feedback
+        db.add(ProposalFeedback(
+            proposal_id=row.id,
+            user_id=user_id,
+            action="reply",
+            note=message.strip()[:500],
+        ))
+        await db.commit()
+        await db.refresh(row)
+        return {
+            "reply": reply or "",
+            "proposal": _out(row),
+            "thread": _feedback_thread(row),
+        }
+

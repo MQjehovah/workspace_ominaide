@@ -1632,6 +1632,26 @@ class ApiService {
     return res.statusCode == 200;
   }
 
+  /// Reply directly under a proposal so the assistant can handle it.
+  Future<Map<String, dynamic>> replyProposal(
+    int id,
+    String message, {
+    int? botId,
+  }) async {
+    final res = await _http.post(
+      Uri.parse('$_baseUrl/api/proposals/$id/reply'),
+      headers: _headers,
+      body: jsonEncode({
+        'message': message,
+        'client_kind': 'mobile',
+        if (botId != null) 'bot_id': botId,
+      }),
+      timeout: const Duration(minutes: 3),
+    );
+    if (res.statusCode != 200) throw Exception(_extractError(res));
+    return _asMap(decodeJson(res));
+  }
+
   Future<List<Map<String, dynamic>>> listGoals() async {
     final res = await get('/cognition/goals?status=all&limit=100');
     if (res.statusCode != 200) return [];

@@ -125,20 +125,23 @@
           <div class="card-body">
             <div v-if="activitySuggestions.length" class="suggestion-list">
               <div v-for="s in activitySuggestions" :key="s.id" class="suggestion-item">
-                <div class="suggestion-main">
-                  <div class="suggestion-title">
-                    {{ s.title }}
-                    <el-tag size="small" style="margin-left:6px">{{ s.source === 'memory' ? '记忆' : '提醒' }}</el-tag>
+                <div class="suggestion-top">
+                  <div class="suggestion-main">
+                    <div class="suggestion-title">
+                      {{ s.title }}
+                      <el-tag size="small" style="margin-left:6px">{{ s.source === 'memory' ? '记忆' : '提醒' }}</el-tag>
+                    </div>
+                    <div v-if="s.reason" class="suggestion-reason">{{ s.reason }}</div>
+                    <div v-if="s.evidence?.quote" class="suggestion-reason">“{{ s.evidence.quote }}”</div>
                   </div>
-                  <div v-if="s.reason" class="suggestion-reason">{{ s.reason }}</div>
-                  <div v-if="s.evidence?.quote" class="suggestion-reason">“{{ s.evidence.quote }}”</div>
+                  <div class="suggestion-actions">
+                    <el-button link type="primary" size="small" @click="acceptProposal(s)">
+                      {{ s.primary_action?.kind === 'create_todo' ? '执行' : '接受' }}
+                    </el-button>
+                    <el-button link size="small" @click="dismissProposal(s)">忽略</el-button>
+                  </div>
                 </div>
-                <div class="suggestion-actions">
-                  <el-button link type="primary" size="small" @click="acceptProposal(s)">
-                    {{ s.primary_action?.kind === 'create_todo' ? '执行' : '接受' }}
-                  </el-button>
-                  <el-button link size="small" @click="dismissProposal(s)">忽略</el-button>
-                </div>
+                <ProposalReply :proposal="s" @updated="updateProposal" />
               </div>
             </div>
             <div v-else class="empty">
@@ -214,6 +217,7 @@ import {
   ArrowRight, Bell, Calendar, Check, Cpu, Document, Folder, Promotion, TrendCharts,
 } from '@element-plus/icons-vue'
 import client from '@/api/client'
+import ProposalReply from '@/components/ProposalReply.vue'
 import { useAuthStore } from '@/stores/auth'
 import { formatLocalDate, relTime } from '@/utils/date'
 
@@ -356,6 +360,11 @@ async function dismissProposal(s: any) {
   } catch { }
 }
 
+function updateProposal(updated: any) {
+  const index = activitySuggestions.value.findIndex(x => x.id === updated.id)
+  if (index >= 0) activitySuggestions.value.splice(index, 1, updated)
+}
+
 function refreshUnread() {
   client.get('/notifications/unread-count')
     .then(r => { unread.value = Number(r.data?.count || 0) })
@@ -455,7 +464,8 @@ onUnmounted(() => {
 .activity-meta { font-size: 11px; color: #a0a4ad; margin-top: 2px; }
 
 .suggestion-list { display: flex; flex-direction: column; gap: 8px; }
-.suggestion-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border: 1px solid #eef0f4; border-radius: 10px; background: #fafbfd; }
+.suggestion-item { display: flex; flex-direction: column; padding: 10px; border: 1px solid #eef0f4; border-radius: 10px; background: #fafbfd; }
+.suggestion-top { display: flex; align-items: flex-start; gap: 10px; width: 100%; }
 .suggestion-main { flex: 1; min-width: 0; }
 .suggestion-title { font-size: 13px; font-weight: 600; color: #2c3550; }
 .suggestion-reason { margin-top: 3px; font-size: 11.5px; line-height: 1.5; color: #909399; }

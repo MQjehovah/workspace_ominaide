@@ -25,6 +25,7 @@ class ProposalOut(BaseModel):
     snooze_until: datetime | None = None
     goal_id: int | None = None
     feedback: dict | None = None
+    thread: list[dict] = Field(default_factory=list)
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
@@ -34,6 +35,12 @@ class ProposalOut(BaseModel):
 class ProposalAct(BaseModel):
     action: str = Field(pattern="^(seen|accept|execute|dismiss|snooze)$")
     snooze_minutes: int = Field(default=60, ge=5, le=60 * 24 * 30)
+
+
+class ProposalReply(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    bot_id: int | None = None
+    client_kind: str | None = None
 
 
 class CapabilityOut(BaseModel):
