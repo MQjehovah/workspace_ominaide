@@ -44,35 +44,42 @@
       </el-tab-pane>
 
       <el-tab-pane label="提案" name="proposals">
-        <div class="page-card" v-loading="loading.proposals">
-          <div style="display:flex;gap:8px;margin-bottom:12px">
+        <div class="page-card proposal-panel" v-loading="loading.proposals">
+          <div class="proposal-toolbar">
             <el-select v-model="proposalStatus" style="width:140px" @change="loadProposals">
               <el-option label="待处理" value="new" />
               <el-option label="进行中" value="open" />
               <el-option label="全部" value="all" />
             </el-select>
             <el-button @click="loadProposals">刷新</el-button>
+            <span class="proposal-count">{{ proposals.length }} 条提案</span>
           </div>
-          <div v-for="p in proposals" :key="p.id" class="proposal">
-            <div class="proposal-row">
-              <div>
-                <div class="proposal-title">
-                  {{ p.title }}
-                  <el-tag size="small" style="margin-left:6px">{{ p.source === 'memory' ? '记忆' : '提醒' }}</el-tag>
+          <div v-if="proposals.length" class="proposal-list">
+            <div v-for="p in proposals" :key="p.id" class="proposal-card">
+              <div class="proposal-head">
+                <div class="proposal-main">
+                  <div class="proposal-title">
+                    {{ p.title }}
+                    <el-tag size="small" effect="light">{{ p.source === 'memory' ? '记忆' : '提醒' }}</el-tag>
+                  </div>
+                  <div class="proposal-meta">
+                    <span>置信度 {{ (p.confidence * 100).toFixed(0) }}%</span>
+                    <span>·</span>
+                    <span>{{ p.status }}</span>
+                  </div>
                 </div>
-                <div class="muted">{{ p.reason }}</div>
-                <div v-if="p.evidence?.quote" class="muted">“{{ p.evidence.quote }}”</div>
-                <div class="muted">置信度 {{ (p.confidence * 100).toFixed(0) }}% · {{ p.status }}</div>
+                <div class="proposal-actions">
+                  <ProposalReply :proposal="p" @updated="updateProposal" />
+                  <el-button size="small" type="primary" @click="actProposal(p, 'accept')">接受</el-button>
+                  <el-button size="small" @click="actProposal(p, 'snooze')">稍后</el-button>
+                  <el-button size="small" @click="actProposal(p, 'dismiss')">忽略</el-button>
+                </div>
               </div>
-              <div class="proposal-actions">
-                <ProposalReply :proposal="p" @updated="updateProposal" />
-                <el-button size="small" type="primary" @click="actProposal(p, 'accept')">接受</el-button>
-                <el-button size="small" @click="actProposal(p, 'snooze')">稍后</el-button>
-                <el-button size="small" @click="actProposal(p, 'dismiss')">忽略</el-button>
-              </div>
+              <div v-if="p.reason" class="proposal-reason">{{ p.reason }}</div>
+              <div v-if="p.evidence?.quote" class="proposal-quote">“{{ p.evidence.quote }}”</div>
             </div>
           </div>
-          <el-empty v-if="!proposals.length" description="没有提案" />
+          <el-empty v-else description="没有提案" />
         </div>
       </el-tab-pane>
 
@@ -438,15 +445,24 @@ onMounted(refreshAll)
 .grid .page-card { padding: 16px; }
 .muted { color: #909399; font-size: 12px; }
 .row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid #f2f3f5; }
-.proposal { padding: 12px 0; border-bottom: 1px solid #f2f3f5; }
-.proposal-row { display: flex; justify-content: space-between; gap: 12px; }
-.proposal-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.proposal-panel { padding: 18px 20px 20px; }
+.proposal-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+.proposal-count { margin-left: auto; font-size: 11.5px; color: #9aa3b2; }
+.proposal-list { display: flex; flex-direction: column; gap: 12px; }
+.proposal-card { padding: 16px 18px; border: 1px solid #e9edf5; border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .03); transition: border-color .15s ease, box-shadow .15s ease; }
+.proposal-card:hover { border-color: #d8deee; box-shadow: 0 12px 28px -22px rgba(79, 70, 229, .45); }
+.proposal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.proposal-main { flex: 1; min-width: 0; }
+.proposal-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
 .proposal-actions :deep(.el-button + .el-button) { margin-left: 0; }
-.proposal-title { font-weight: 600; margin-bottom: 4px; }
+.proposal-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; font-weight: 600; color: #1f2937; margin-bottom: 5px; }
+.proposal-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #9aa3b2; }
+.proposal-reason { margin-top: 10px; font-size: 12.5px; line-height: 1.65; color: #6b7280; }
+.proposal-quote { margin-top: 8px; padding: 8px 11px; border-left: 3px solid #c7d2fe; background: #f8f9ff; border-radius: 0 8px 8px 0; font-size: 12px; line-height: 1.6; color: #64748b; }
 .goal-layout { display: grid; grid-template-columns: 300px 1fr; gap: 14px; }
 .goal { padding: 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
 .goal:hover, .goal.active { background: #f5f7ff; border-color: #dbe3ff; }
 .agent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-top: 12px; }
 .agent-card { border: 1px solid #e6e8ef; border-radius: 10px; padding: 12px; }
-@media (max-width: 900px) { .goal-layout { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .goal-layout { grid-template-columns: 1fr; } .proposal-panel { padding: 14px; } .proposal-head { flex-direction: column; gap: 10px; } .proposal-actions { justify-content: flex-start; } .proposal-card { padding: 14px; } }
 </style>

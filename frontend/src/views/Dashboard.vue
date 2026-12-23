@@ -466,12 +466,13 @@ onUnmounted(() => {
 .activity-summary { font-size: 13px; color: #3a4256; }
 .activity-meta { font-size: 11px; color: #a0a4ad; margin-top: 2px; }
 
-.suggestion-list { display: flex; flex-direction: column; gap: 8px; }
-.suggestion-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border: 1px solid #eef0f4; border-radius: 10px; background: #fafbfd; }
+.suggestion-list { display: flex; flex-direction: column; gap: 10px; }
+.suggestion-item { display: flex; align-items: flex-start; gap: 12px; padding: 13px 14px; border: 1px solid #e9edf5; border-radius: 12px; background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .02); transition: border-color .15s ease, box-shadow .15s ease; }
+.suggestion-item:hover { border-color: #d8deee; box-shadow: 0 10px 24px -22px rgba(79, 70, 229, .45); }
 .suggestion-main { flex: 1; min-width: 0; }
-.suggestion-title { font-size: 13px; font-weight: 600; color: #2c3550; }
-.suggestion-reason { margin-top: 3px; font-size: 11.5px; line-height: 1.5; color: #909399; }
-.suggestion-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; flex-shrink: 0; }
+.suggestion-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; font-weight: 600; color: #1f2937; line-height: 1.5; }
+.suggestion-reason { margin-top: 5px; font-size: 11.5px; line-height: 1.6; color: #8b95a7; }
+.suggestion-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; }
 .suggestion-actions :deep(.el-button + .el-button) { margin-left: 0; }
 
 .quick-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }

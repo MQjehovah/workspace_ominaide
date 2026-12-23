@@ -2,7 +2,8 @@
   <el-popover
     v-model:visible="visible"
     placement="bottom-end"
-    :width="340"
+    :width="360"
+    :offset="10"
     trigger="click"
     popper-class="proposal-reply-popover"
     :show-arrow="false"
@@ -107,99 +108,112 @@ async function send() {
 }
 </script>
 
-<style scoped>
-.reply-pop {
+<style>
+.proposal-reply-popover.el-popover {
+  border-radius: 14px;
+  padding: 16px;
+  border: 1px solid #e8ecf4;
+  max-width: calc(100vw - 24px);
+  box-shadow: 0 18px 48px -16px rgba(30, 41, 59, .32), 0 4px 12px rgba(15, 23, 42, .06);
+}
+.proposal-reply-popover .reply-pop {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 12px;
 }
-.reply-pop-hd {
+.proposal-reply-popover .reply-pop-hd {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 3px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef1f6;
 }
-.reply-pop-title {
-  font-size: 13px;
+.proposal-reply-popover .reply-pop-title {
+  font-size: 14px;
   font-weight: 700;
-  color: #2c3550;
+  color: #1f2937;
+  line-height: 1.4;
 }
-.reply-pop-sub {
-  font-size: 11px;
-  color: #909399;
+.proposal-reply-popover .reply-pop-sub {
+  font-size: 11.5px;
+  color: #8b95a7;
+  line-height: 1.5;
 }
-.reply-thread {
-  max-height: 220px;
+.proposal-reply-popover .reply-thread {
+  max-height: 240px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 8px;
-  border-radius: 8px;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
   background: #f8fafc;
-  border: 1px solid #eef0f4;
+  border: 1px solid #eef1f6;
 }
-.reply-msg {
+.proposal-reply-popover .reply-msg {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 1.55;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
 }
-.reply-role {
+.proposal-reply-popover .reply-role {
   flex-shrink: 0;
-  border-radius: 5px;
-  padding: 1px 5px;
+  margin-top: 1px;
+  border-radius: 6px;
+  padding: 2px 6px;
   font-size: 10px;
   font-weight: 700;
   background: #eef2ff;
   color: #4f46e5;
 }
-.reply-msg.assistant .reply-role {
-  background: #eef2f7;
+.proposal-reply-popover .reply-msg.assistant .reply-role {
+  background: #e9eef5;
   color: #64748b;
 }
-.reply-content {
+.proposal-reply-popover .reply-content {
   min-width: 0;
+  flex: 1;
   white-space: pre-wrap;
   word-break: break-word;
   color: #4b5563;
 }
-.reply-msg.user .reply-content {
-  color: #2c3550;
+.proposal-reply-popover .reply-msg.user .reply-content {
+  color: #1f2937;
   font-weight: 500;
 }
-.reply-empty {
-  padding: 10px 8px;
-  border-radius: 8px;
+.proposal-reply-popover .reply-empty {
+  padding: 16px 12px;
+  border-radius: 10px;
   background: #f8fafc;
-  color: #909399;
+  border: 1px dashed #dde3ee;
+  color: #8b95a7;
   font-size: 12px;
+  line-height: 1.6;
   text-align: center;
 }
-.reply-pop :deep(.el-textarea__inner) {
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 1.55;
-  padding: 7px 9px;
+.proposal-reply-popover .el-textarea__inner {
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  padding: 9px 11px;
+  box-shadow: 0 0 0 1px #dfe4ee inset;
 }
-.reply-pop-actions {
+.proposal-reply-popover .el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px #6366f1 inset;
+}
+.proposal-reply-popover .reply-pop-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  padding-top: 2px;
 }
-.reply-hint {
+.proposal-reply-popover .reply-hint {
   font-size: 10.5px;
-  color: #b0b5bd;
+  color: #a8b0be;
 }
-</style>
-
-<style>
-.proposal-reply-popover.el-popover {
-  border-radius: 12px;
-  padding: 12px;
-  max-width: calc(100vw - 24px);
-  box-shadow: 0 14px 40px -12px rgba(30, 41, 59, .28);
+.proposal-reply-popover .reply-pop-actions .el-button {
+  min-width: 68px;
 }
 </style>

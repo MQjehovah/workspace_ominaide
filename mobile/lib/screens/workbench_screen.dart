@@ -301,7 +301,7 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
           }
 
           return Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 14 + insets),
+            padding: EdgeInsets.fromLTRB(18, 2, 18, 16 + insets),
             child: SafeArea(
               top: false,
               child: Column(
@@ -1189,6 +1189,11 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
                 ],
               ],
             ),
+          ),
+          const SizedBox(height: 11),
+          Container(
+            height: 1,
+            color: palette.line.withValues(alpha: 0.55),
           ),
           const SizedBox(height: 9),
           Row(
