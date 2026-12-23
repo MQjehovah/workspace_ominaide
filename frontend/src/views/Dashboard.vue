@@ -360,7 +360,12 @@ async function dismissProposal(s: any) {
 
 function updateProposal(updated: any) {
   const index = activitySuggestions.value.findIndex(x => x.id === updated.id)
-  if (index >= 0) activitySuggestions.value.splice(index, 1, updated)
+  if (index < 0) return
+  if (updated.status && updated.status !== 'new') {
+    activitySuggestions.value.splice(index, 1)
+  } else {
+    activitySuggestions.value.splice(index, 1, updated)
+  }
 }
 
 function refreshUnread() {

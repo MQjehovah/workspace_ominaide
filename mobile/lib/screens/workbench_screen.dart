@@ -274,10 +274,13 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
                       'thread': result['thread'] ?? [],
                     };
               current = updated;
+              final handled = (updated['status'] ?? 'new').toString() != 'new';
               setState(() {
-                _proposals = _proposals
-                    .map((entry) => entry['id'] == id ? updated : entry)
-                    .toList();
+                _proposals = handled
+                    ? _proposals.where((entry) => entry['id'] != id).toList()
+                    : _proposals
+                        .map((entry) => entry['id'] == id ? updated : entry)
+                        .toList();
               });
               if (sheetContext.mounted) {
                 setSheetState(() => sending = false);
@@ -305,13 +308,38 @@ class _WorkbenchScreenState extends State<WorkbenchScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '回复提案',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: palette.ink,
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        '回复提案',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: palette.ink,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (current['status'] == 'executed' ||
+                          current['status'] == 'accepted')
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.success.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            current['status'] == 'executed' ? '助手已处理' : '等待审批',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: palette.success,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 3),
                   Text(

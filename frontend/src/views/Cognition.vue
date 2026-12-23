@@ -301,7 +301,15 @@ async function actProposal(p: any, action: string) {
 }
 function updateProposal(updated: any) {
   const index = proposals.value.findIndex(x => x.id === updated.id)
-  if (index >= 0) proposals.value.splice(index, 1, updated)
+  if (index < 0) return
+  const openStatuses = ['new', 'seen', 'snoozed']
+  const keep =
+    proposalStatus.value === 'all' ||
+    (proposalStatus.value === 'new'
+      ? updated.status === 'new'
+      : openStatuses.includes(updated.status))
+  if (keep) proposals.value.splice(index, 1, updated)
+  else proposals.value.splice(index, 1)
 }
 async function loadGoals() {
   goals.value = (await client.get('/cognition/goals', { params: { status: 'all', limit: 100 } })).data

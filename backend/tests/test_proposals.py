@@ -394,7 +394,11 @@ async def test_proposal_reply_runs_assistant_and_keeps_thread(client, monkeypatc
     assert proposal["thread"][-2]["role"] == "user"
     assert proposal["thread"][-1]["role"] == "assistant"
     assert proposal["feedback"]["last_action"] == "reply"
-    assert proposal["status"] == "new"
+    assert proposal["status"] == "executed"
+
+    r = await client.get("/api/proposals", headers=auth(token))
+    assert r.status_code == 200, r.text
+    assert not any(item["id"] == proposal_id for item in r.json()["items"])
 
     r = await client.post(
         f"/api/proposals/{proposal_id}/reply",

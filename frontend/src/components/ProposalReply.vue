@@ -60,7 +60,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ChatDotRound } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElNotification } from 'element-plus'
 import client from '@/api/client'
 
 const props = defineProps<{ proposal: any }>()
@@ -82,6 +82,18 @@ async function send() {
   try {
     const { data } = await client.post(`/proposals/${props.proposal.id}/reply`, { message })
     text.value = ''
+    const reply =
+      data?.reply ||
+      data?.proposal?.thread?.[data.proposal.thread.length - 1]?.content ||
+      ''
+    if (reply) {
+      ElNotification({
+        title: '助手已处理提案',
+        message: reply,
+        type: 'success',
+        duration: 7000,
+      })
+    }
     if (data?.proposal) {
       emit('updated', data.proposal)
     } else if (data?.thread) {

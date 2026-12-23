@@ -625,6 +625,11 @@ async def reply_proposal(
             "replied_at": stamp,
         })
         row.feedback = feedback
+        # Replying is a handling flow, not a comment thread: once the assistant
+        # has answered/executed the request, move the proposal out of pending.
+        if row.status not in ("dismissed", "expired"):
+            awaiting_approval = "需要你确认" in (reply or "")
+            row.status = "accepted" if awaiting_approval else "executed"
         db.add(ProposalFeedback(
             proposal_id=row.id,
             user_id=user_id,
