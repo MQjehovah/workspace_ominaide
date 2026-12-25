@@ -50,6 +50,15 @@ ACTION_SPECS = {
 }
 
 
+def _iso(value) -> str | None:
+    if value is None:
+        return None
+    try:
+        return value.isoformat()
+    except Exception:
+        return str(value)
+
+
 def event_out(row: AgentEvent) -> dict:
     return {
         "id": row.id,
@@ -67,21 +76,26 @@ def event_out(row: AgentEvent) -> dict:
         "requires_action": bool(row.requires_action),
         "priority": row.priority,
         "actions": ACTION_SPECS.get(row.event_type, []),
-        "created_at": row.created_at,
-        "updated_at": row.updated_at,
-        "resolved_at": row.resolved_at,
+        "created_at": _iso(row.created_at),
+        "updated_at": _iso(row.updated_at),
+        "resolved_at": _iso(row.resolved_at),
     }
 
 
 async def _broadcast(user_id: int, event_type: str, event: dict) -> None:
     try:
+        import json
+
         from core.wschannel.hub import host_channel
 
-        await host_channel.broadcast(
-            user_id,
-            CHANNEL,
-            {"type": event_type, "event": event},
+        payload = json.loads(
+            json.dumps(
+                {"type": event_type, "event": event},
+                ensure_ascii=False,
+                default=str,
+            )
         )
+        await host_channel.broadcast(user_id, CHANNEL, payload)
     except Exception as exc:
         log.debug(f"[agent_events] broadcast failed: {exc}")
 

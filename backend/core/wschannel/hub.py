@@ -1,3 +1,4 @@
+import json
 import logging
 from typing import Callable, Optional
 
@@ -105,7 +106,19 @@ class HostChannelHub:
 
     async def _send_ws(self, ws: WebSocket, channel: str, data: dict) -> bool:
         try:
-            await ws.send_json({"channel": channel, **data})
+            # Serialize ourselves with a safe default so one non-JSON field
+            # (e.g. a datetime) can never look like a dead socket and evict a
+            # healthy desktop machine from the hub.
+            text = json.dumps(
+                {"channel": channel, **data},
+                ensure_ascii=False,
+                default=str,
+            )
+        except Exception:
+            log.exception("[wschannel] serialize outbound message failed")
+            return True
+        try:
+            await ws.send_text(text)
             return True
         except Exception:
             return False
