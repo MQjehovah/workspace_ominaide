@@ -61,7 +61,7 @@
     <div
       v-else
       class="tab-panel"
-      :class="tab === 'overview' ? 'overview-grid' : tab === 'memory' ? 'memory-stack' : tab === 'graph' ? 'graph-single' : 'review-single'"
+      :class="tab === 'overview' ? 'overview-grid' : (tab === 'memory' || tab === 'blocks') ? 'memory-stack' : tab === 'graph' ? 'graph-single' : 'review-single'"
     >
       <section v-if="tab === 'overview'" id="understanding" class="page-card understanding-card reveal" style="--d: 0ms">
         <div class="section-head">
@@ -422,7 +422,99 @@
           </article>
         </transition-group>
       </section>
+
+      <div v-if="tab === 'blocks'" class="blocks-top page-card">
+        <div class="blocks-summary">
+          <div class="blocks-count">
+            <b>{{ blocks.length }}</b>
+            <span>核心记忆块</span>
+          </div>
+          <p class="muted" v-if="sleepLatest">
+            上次整理：{{ fmt(sleepLatest.started_at) }} ·
+            {{ sleepLatest.status === 'done' ? '已完成' : sleepLatest.status === 'running' ? '整理中' : sleepLatest.status === 'failed' ? '失败' : sleepLatest.status }}
+            <template v-if="sleepLatest.summary?.blocks">
+              · 新增 {{ sleepLatest.summary.blocks.created || 0 }} / 更新 {{ sleepLatest.summary.blocks.updated || 0 }} 块
+            </template>
+            <template v-if="sleepLatest.summary?.proactive?.created">
+              · 主动发现 {{ sleepLatest.summary.proactive.created }} 条
+            </template>
+          </p>
+          <p class="muted" v-else>空闲时会自动整理长期记忆、刷新记忆块并发现值得主动推进的事。</p>
+        </div>
+        <div class="blocks-actions">
+          <el-button size="small" :loading="sleepRunning" @click="runSleepTime">立即整理</el-button>
+          <el-button size="small" type="primary" @click="openBlockDialog()">新建记忆块</el-button>
+        </div>
+      </div>
+
+      <section v-if="tab === 'blocks'" class="page-card blocks-card">
+        <div class="section-head">
+          <div class="section-title">
+            <h3>核心记忆块</h3>
+            <span class="count" v-if="blocks.length">{{ blocks.length }}</span>
+          </div>
+          <span class="muted">每次对话优先注入；可手动修改，也可关闭自动更新。</span>
+        </div>
+        <div v-if="blocks.length === 0" class="empty-soft">
+          <p>还没有记忆块。点击「新建记忆块」写下你的身份、偏好或当前重点，或让助手在空闲整理时自动生成。</p>
+        </div>
+        <div v-else class="block-grid">
+          <article v-for="b in blocks" :key="b.id" class="memory-block-card" :class="{ pinned: b.pinned }">
+            <div class="block-card-head">
+              <div class="block-card-title">
+                <span class="block-type-chip" :class="b.block_type">{{ blockTypeLabel(b.block_type) }}</span>
+                <span class="block-title-text">{{ b.title }}</span>
+                <span v-if="b.pinned" class="pin-flag">置顶</span>
+              </div>
+              <div class="block-card-tools">
+                <el-tooltip :content="b.pinned ? '取消置顶' : '置顶'" placement="top">
+                  <button class="icon-tool" @click="toggleBlockPin(b)">{{ b.pinned ? '📌' : '📍' }}</button>
+                </el-tooltip>
+                <button class="icon-tool" @click="openBlockDialog(b)">编辑</button>
+                <el-popconfirm title="删除这个记忆块？" @confirm="deleteBlock(b)">
+                  <template #reference><button class="icon-tool danger">删除</button></template>
+                </el-popconfirm>
+              </div>
+            </div>
+            <p class="block-card-content">{{ b.content }}</p>
+            <div class="block-card-foot">
+              <span class="muted">{{ b.auto_update ? '自动更新' : '仅手动' }} · v{{ b.version }} · 重要度 {{ b.importance }}</span>
+              <span class="muted">{{ fmt(b.updated_at) }}</span>
+            </div>
+          </article>
+        </div>
+      </section>
     </div>
+
+    <el-dialog v-model="blockDialogOpen" :title="blockForm.id ? '编辑记忆块' : '新建记忆块'" width="560px">
+      <el-form label-width="76px">
+        <el-form-item label="标题">
+          <el-input v-model="blockForm.title" maxlength="60" placeholder="例如：身份与角色、沟通偏好、当前重点项目" />
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-select v-model="blockForm.block_type" style="width: 100%">
+            <el-option v-for="item in blockTypeOptions" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="内容">
+          <el-input v-model="blockForm.content" type="textarea" :autosize="{ minRows: 5, maxRows: 12 }" placeholder="写清楚、可复用的稳定信息…" />
+        </el-form-item>
+        <el-form-item label="重要度">
+          <el-slider v-model="blockForm.importance" :min="0" :max="100" :step="5" show-stops />
+        </el-form-item>
+        <el-form-item label="置顶">
+          <el-switch v-model="blockForm.pinned" />
+        </el-form-item>
+        <el-form-item label="自动更新">
+          <el-switch v-model="blockForm.auto_update" />
+          <span class="muted" style="margin-left: 10px">空闲整理时允许助手更新这一块</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="blockDialogOpen = false">取消</el-button>
+        <el-button type="primary" :loading="blockSaving" :disabled="!blockForm.title.trim() || !blockForm.content.trim()" @click="saveBlock">保存</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="mergeOpen" title="合并实体" width="460px">
       <p class="muted">
@@ -551,6 +643,29 @@ const graphRef = ref<any>(null)
 const reviews = ref<any[]>([])
 const candidates = ref<any[]>([])
 const records = ref<any[]>([])
+const blocks = ref<any[]>([])
+const sleepStatus = ref<any>({ latest: null, runs: [] })
+const sleepRunning = ref(false)
+const blockDialogOpen = ref(false)
+const blockSaving = ref(false)
+const blockForm = reactive<any>({
+  id: null,
+  title: '',
+  block_type: 'identity',
+  content: '',
+  importance: 60,
+  pinned: false,
+  auto_update: false,
+})
+const blockTypeOptions = [
+  { label: '身份与角色', value: 'identity' },
+  { label: '偏好与习惯', value: 'preference' },
+  { label: '当前项目', value: 'project' },
+  { label: '重要关系', value: 'relationship' },
+  { label: '工作方式', value: 'working' },
+  { label: '规则与约束', value: 'rule' },
+]
+const sleepLatest = computed(() => sleepStatus.value?.latest || null)
 const refreshing = ref(false)
 const loading = ref(true)
 
@@ -566,7 +681,7 @@ const kindOptions = [
   { label: '项目', value: 'project' },
 ]
 
-type TabKey = 'overview' | 'memory' | 'graph' | 'reviews'
+type TabKey = 'overview' | 'memory' | 'blocks' | 'graph' | 'reviews'
 const tab = ref<TabKey>('overview')
 
 const initial = computed(() => (profile.value.name || '我').slice(0, 1))
@@ -578,12 +693,14 @@ const selectedEntity = computed(() =>
 const tabs = computed(() => [
   { key: 'overview' as TabKey, label: '概览', count: 0 },
   { key: 'memory' as TabKey, label: '记忆库', count: candidates.value.length },
+  { key: 'blocks' as TabKey, label: '记忆块', count: blocks.value.length },
   { key: 'graph' as TabKey, label: '关系图谱', count: entities.value.length },
   { key: 'reviews' as TabKey, label: '回顾', count: reviews.value.length },
 ])
 
 const stats = computed(() => [
   { key: 'records', label: '长期记忆', value: records.value.length, tab: 'memory' as TabKey },
+  { key: 'blocks', label: '记忆块', value: blocks.value.length, tab: 'blocks' as TabKey },
   { key: 'candidates', label: '待审核', value: candidates.value.length, tab: 'memory' as TabKey },
   { key: 'entities', label: '实体', value: entities.value.length, tab: 'graph' as TabKey },
   { key: 'reviews', label: '回顾', value: reviews.value.length, tab: 'reviews' as TabKey },
@@ -1023,17 +1140,120 @@ async function triggerRelationExtract() {
   }
 }
 
+function blockTypeLabel(type: string) {
+  return blockTypeOptions.find((item) => item.value === type)?.label || type || '记忆'
+}
+
 async function loadMemory() {
   try {
-    const [c, r] = await Promise.all([
+    const [c, r, b, st] = await Promise.all([
       client.get('/memory/candidates', { params: { status: 'pending', limit: 100 } }),
       client.get('/memory/records', { params: { limit: 100 } }),
+      client.get('/memory/blocks'),
+      client.get('/memory/sleep-time'),
     ])
     candidates.value = c.data.items || []
     records.value = r.data.items || []
+    blocks.value = b.data.items || []
+    sleepStatus.value = st.data || { latest: null, runs: [] }
   } catch {
     candidates.value = []
     records.value = []
+  }
+}
+
+async function reloadBlocks() {
+  try {
+    const [b, st] = await Promise.all([
+      client.get('/memory/blocks'),
+      client.get('/memory/sleep-time'),
+    ])
+    blocks.value = b.data.items || []
+    sleepStatus.value = st.data || { latest: null, runs: [] }
+  } catch { /* ignore */ }
+}
+
+function openBlockDialog(block?: any) {
+  Object.assign(blockForm, block ? {
+    id: block.id,
+    title: block.title || '',
+    block_type: block.block_type || 'identity',
+    content: block.content || '',
+    importance: Number(block.importance ?? 60),
+    pinned: !!block.pinned,
+    auto_update: !!block.auto_update,
+  } : {
+    id: null,
+    title: '',
+    block_type: 'identity',
+    content: '',
+    importance: 60,
+    pinned: false,
+    auto_update: false,
+  })
+  blockDialogOpen.value = true
+}
+
+async function saveBlock() {
+  if (!blockForm.title.trim() || !blockForm.content.trim()) return
+  blockSaving.value = true
+  try {
+    const payload = {
+      title: blockForm.title.trim(),
+      block_type: blockForm.block_type,
+      content: blockForm.content.trim(),
+      importance: Number(blockForm.importance),
+      pinned: !!blockForm.pinned,
+      auto_update: !!blockForm.auto_update,
+    }
+    if (blockForm.id) {
+      await client.patch(`/memory/blocks/${blockForm.id}`, payload)
+    } else {
+      await client.post('/memory/blocks', payload)
+    }
+    blockDialogOpen.value = false
+    ElMessage.success('记忆块已保存')
+    await reloadBlocks()
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.detail || '保存失败')
+  } finally {
+    blockSaving.value = false
+  }
+}
+
+async function toggleBlockPin(block: any) {
+  try {
+    await client.patch(`/memory/blocks/${block.id}`, { pinned: !block.pinned })
+    await reloadBlocks()
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.detail || '操作失败')
+  }
+}
+
+async function deleteBlock(block: any) {
+  try {
+    await client.delete(`/memory/blocks/${block.id}`)
+    blockDialogOpen.value = false
+    ElMessage.success('已删除')
+    await reloadBlocks()
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.detail || '删除失败')
+  }
+}
+
+async function runSleepTime() {
+  if (sleepRunning.value) return
+  sleepRunning.value = true
+  try {
+    const { data } = await client.post('/memory/sleep-time/run')
+    ElMessage.success(
+      `整理完成：记忆块 +${data?.blocks?.created || 0}/~${data?.blocks?.updated || 0}，主动发现 ${data?.proactive?.created || 0} 条`
+    )
+    await Promise.all([reloadBlocks(), loadMemory()])
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.detail || '整理失败')
+  } finally {
+    sleepRunning.value = false
   }
 }
 
@@ -1542,4 +1762,34 @@ section[id] { scroll-margin-top: 12px; }
 
 .about-page.embedded { max-width: none; margin: 0; padding: 0; }
 .reviews-embedded { width: 100%; }
+
+.blocks-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px; flex-wrap: wrap; }
+.blocks-summary { display: flex; flex-direction: column; gap: 5px; min-width: 240px; flex: 1; }
+.blocks-count { display: flex; align-items: baseline; gap: 6px; }
+.blocks-count b { font-size: 22px; color: #312e81; line-height: 1; }
+.blocks-count span { font-size: 12px; color: #94a3b8; }
+.blocks-summary .muted { margin: 0; font-size: 11.5px; line-height: 1.55; }
+.blocks-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.blocks-card .section-head { margin-bottom: 14px; }
+.block-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.memory-block-card { display: flex; flex-direction: column; gap: 9px; padding: 14px 16px; border: 1px solid #e6eaf2; border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .03); }
+.memory-block-card.pinned { border-color: #c7d2fe; box-shadow: 0 8px 24px -20px rgba(79, 70, 229, .5); }
+.block-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.block-card-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.block-type-chip { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: #eef2ff; color: #4f46e5; }
+.block-type-chip.identity { background: #eef2ff; color: #4f46e5; }
+.block-type-chip.preference { background: #ecfdf5; color: #059669; }
+.block-type-chip.project { background: #fff7ed; color: #ea580c; }
+.block-type-chip.relationship { background: #fdf2f8; color: #db2777; }
+.block-type-chip.working { background: #f0f9ff; color: #0284c7; }
+.block-type-chip.rule { background: #f5f3ff; color: #7c3aed; }
+.block-title-text { font-size: 13.5px; font-weight: 650; color: #1f2937; }
+.pin-flag { font-size: 9.5px; padding: 1px 5px; border-radius: 5px; background: #eef2ff; color: #4f46e5; }
+.block-card-tools { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.icon-tool { border: none; background: transparent; color: #8b95a7; font-size: 11px; cursor: pointer; padding: 3px 5px; border-radius: 6px; }
+.icon-tool:hover { background: #f1f5f9; color: #374151; }
+.icon-tool.danger:hover { background: #fef2f2; color: #dc2626; }
+.block-card-content { margin: 0; font-size: 12.5px; line-height: 1.7; color: #4b5563; white-space: pre-wrap; word-break: break-word; }
+.block-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10.5px; margin-top: auto; padding-top: 6px; border-top: 1px dashed #eef1f6; }
+@media (max-width: 768px) { .block-grid { grid-template-columns: 1fr; } .blocks-top { padding: 14px; } }
 </style>

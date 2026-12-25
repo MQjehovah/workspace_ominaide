@@ -51,6 +51,9 @@ DEFAULT_PINNED_TOOLS = {
     "delegate_agent",
     "list_coding_projects",
     "project_file",
+    "opencode_list_machines",
+    "opencode_list_sessions",
+    "opencode_send_prompt",
 }
 
 # All local machine tools are source="local". They are never exposed
@@ -158,6 +161,9 @@ _QUERY_SYNONYMS = {
     "网页": ["web", "url", "page", "fetch"],
     "代码": ["code", "coding", "git", "project"],
     "项目": ["project", "code"],
+    "控制器": ["opencode", "agent", "desktop"],
+    "代理": ["agent", "opencode", "delegate"],
+    "桌面": ["opencode", "desktop", "machine"],
     "记忆": ["memory"],
     "通知": ["notification", "notify"],
     "设备": ["device", "home assistant", "light", "switch"],

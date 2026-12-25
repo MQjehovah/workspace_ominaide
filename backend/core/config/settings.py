@@ -111,6 +111,14 @@ class Settings(BaseSettings):
     desktop_releases_dir: str = "/data/desktop-releases"
     # Daily memory agent auto-approves candidates at or above this confidence.
     memory_auto_approve_threshold: int = 85
+    # Idle / sleep-time consolidation: run after this many minutes without user
+    # activity, but no more often than the minimum interval.
+    memory_sleep_idle_minutes: int = 15
+    memory_sleep_min_interval_minutes: int = 120
+    # Deep research pipeline limits.
+    research_max_concurrent_per_user: int = 2
+    research_web_results_per_question: int = 5
+    research_fetch_chars: int = 6000
     intelligence_layer_enabled: bool = True
     # Shared context window management for chat and coding agents.
     context_compress_enabled: bool = True

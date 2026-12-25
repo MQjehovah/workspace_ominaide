@@ -933,6 +933,38 @@ async def _finalize(
         if run.output and run.routine_id is None and not skip_summary:
             await _emit_run_finished(run)
 
+    if status in ("done", "failed") and run.trigger != "chat":
+        try:
+            from ai.agent_events.service import emit_event
+
+            bot_name = getattr(bot, "name", None) if bot is not None else None
+            label = "完成" if status == "done" else "失败"
+            body = (run.output if status == "done" else run.error) or ""
+            await emit_event(
+                run.user_id,
+                "task_completed" if status == "done" else "task_failed",
+                title=f"任务{label} · {bot_name or 'Bot'}",
+                body=body[:500],
+                source="bot",
+                source_id=run.id,
+                session_id=run.session_id,
+                run_id=run.id,
+                payload={
+                    "run_id": run.id,
+                    "status": status,
+                    "trigger": run.trigger,
+                    "bot_id": run.bot_id,
+                    "link": "/bots?tab=runs",
+                    "output": body[:2000],
+                    "error": run.error,
+                },
+                dedupe_key=f"run:{run.id}:{status}",
+                requires_action=False,
+                priority=40 if status == "failed" else 30,
+            )
+        except Exception as exc:
+            log.debug(f"[bots.runner] run agent event failed: {exc}")
+
     if run.task_id and run.goal_id:
         asyncio.create_task(
             _after_goal_run(run.user_id, run.goal_id, run.task_id, status, run.error)
@@ -1084,6 +1116,33 @@ async def _notify_approval(run: Run, approval: Approval, reason: str) -> None:
             pass
     except Exception as e:
         log.warning(f"[bots.runner] approval notify failed: {e}")
+    try:
+        from ai.agent_events.service import emit_event
+
+        await emit_event(
+            run.user_id,
+            "approval",
+            title=f"需要审批 · {approval.tool_name}",
+            body=reason or "工具调用需要你的确认",
+            source="approval",
+            source_id=approval.id,
+            session_id=run.session_id,
+            run_id=run.id,
+            payload={
+                "approval_id": approval.id,
+                "run_id": run.id,
+                "bot_id": run.bot_id,
+                "tool": approval.tool_name,
+                "arguments": approval.arguments,
+                "risk": approval.risk_level,
+                "reason": reason or "",
+            },
+            dedupe_key=f"approval:{approval.id}",
+            requires_action=True,
+            priority=90,
+        )
+    except Exception as exc:
+        log.debug(f"[bots.runner] approval agent event failed: {exc}")
 
 
 # ---------------------------------------------------------------------------

@@ -309,6 +309,25 @@ class RecordUpdate(BaseModel):
     state: str | None = None
 
 
+class BlockCreate(BaseModel):
+    title: str
+    content: str = ""
+    block_type: str = "identity"
+    importance: int = 60
+    pinned: bool = False
+    auto_update: bool = False
+
+
+class BlockUpdate(BaseModel):
+    title: str | None = None
+    content: str | None = None
+    block_type: str | None = None
+    importance: int | None = None
+    pinned: bool | None = None
+    auto_update: bool | None = None
+    status: str | None = None
+
+
 @router.get("/candidates")
 async def candidates(
     status: str = Query("pending"),
@@ -383,6 +402,87 @@ async def _record_candidate_review(
             await db.commit()
     except Exception as e:
         log.warning(f"[memory] candidate activity record failed: {e}")
+
+
+@router.get("/blocks")
+async def list_memory_blocks(
+    include_archived: bool = Query(False),
+    user: dict = Depends(get_current_user),
+):
+    from ai.memory.blocks import block_out, list_blocks
+
+    rows = await list_blocks(user["id"], include_archived=include_archived)
+    return {"items": [block_out(row) for row in rows]}
+
+
+@router.post("/blocks", status_code=201)
+async def create_memory_block(
+    req: BlockCreate,
+    user: dict = Depends(get_current_user),
+):
+    from ai.memory.blocks import block_out, create_block
+
+    if not req.title.strip():
+        raise HTTPException(status_code=400, detail="Block title is required")
+    row = await create_block(
+        user["id"],
+        title=req.title,
+        content=req.content,
+        block_type=req.block_type,
+        importance=req.importance,
+        pinned=req.pinned,
+        auto_update=req.auto_update,
+        source="manual",
+    )
+    return block_out(row)
+
+
+@router.patch("/blocks/{block_id}")
+async def update_memory_block(
+    block_id: int,
+    req: BlockUpdate,
+    user: dict = Depends(get_current_user),
+):
+    from ai.memory.blocks import block_out, update_block
+
+    row = await update_block(
+        user["id"],
+        block_id,
+        title=req.title,
+        content=req.content,
+        block_type=req.block_type,
+        importance=req.importance,
+        pinned=req.pinned,
+        auto_update=req.auto_update,
+        status=req.status,
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Memory block not found")
+    return block_out(row)
+
+
+@router.delete("/blocks/{block_id}")
+async def delete_memory_block(block_id: int, user: dict = Depends(get_current_user)):
+    from ai.memory.blocks import delete_block
+
+    ok = await delete_block(user["id"], block_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Memory block not found")
+    return {"message": "Deleted"}
+
+
+@router.get("/sleep-time")
+async def sleep_time_status(user: dict = Depends(get_current_user)):
+    from ai.memory.sleep_time import latest_runs
+
+    return await latest_runs(user["id"])
+
+
+@router.post("/sleep-time/run")
+async def run_sleep_time(user: dict = Depends(get_current_user)):
+    from ai.memory.sleep_time import consolidate_user
+
+    return await consolidate_user(user["id"], trigger="manual")
 
 
 @router.get("/records")

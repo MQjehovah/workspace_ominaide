@@ -39,6 +39,12 @@ const router = createRouter({
           component: () => import('@/views/Cognition.vue')
         },
         {
+          path: 'research',
+          name: 'Research',
+          meta: { title: '深度研究' },
+          component: () => import('@/views/Research.vue')
+        },
+        {
           path: 'activities',
           name: 'Activity',
           meta: { title: '活动' },

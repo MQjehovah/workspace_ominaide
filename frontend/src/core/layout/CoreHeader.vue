@@ -11,6 +11,11 @@
     </div>
     <div class="header-right">
       <GlobalSearch />
+      <el-badge :value="agentEventCount" :hidden="agentEventCount === 0" class="bell-badge">
+        <button class="icon-btn" title="需要你处理" @click="router.push('/notifications')">
+          <el-icon><List /></el-icon>
+        </button>
+      </el-badge>
       <el-dropdown trigger="click" @visible-change="onBellVisible">
         <el-badge :value="unreadCount" :hidden="unreadCount === 0" class="bell-badge">
           <button class="icon-btn">
@@ -66,7 +71,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Setting, SwitchButton, Bell } from '@element-plus/icons-vue'
+import { Setting, SwitchButton, Bell, List } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import client from '@/api/client'
 import { parseBackendDate } from '@/utils/date'
@@ -81,6 +86,7 @@ const displayName = computed(() => auth.user?.username || auth.user?.email || '�
 
 const notifications = ref<any[]>([])
 const unreadCount = ref(0)
+const agentEventCount = ref(0)
 let ws: WebSocket | null = null
 let reconnectTimer: any = null
 let disposed = false
@@ -107,6 +113,10 @@ function connectWebSocket() {
       if (data?.type === 'approval_required') {
         window.dispatchEvent(new CustomEvent('omniaide:approval'))
       }
+      if (data?.channel === 'agent_events') {
+        fetchAgentEventCount()
+        window.dispatchEvent(new CustomEvent('omniaide:agent-event'))
+      }
     } catch { /* ignore */ }
   }
   ws.onclose = () => {
@@ -130,6 +140,9 @@ function onBellVisible(visible: boolean) {
 }
 async function fetchUnreadCount() {
   try { const r = await client.get('/notifications/unread-count'); unreadCount.value = r.data.count || 0 } catch { /* ignore */ }
+}
+async function fetchAgentEventCount() {
+  try { const r = await client.get('/agent-events/pending-count'); agentEventCount.value = Number(r.data?.pending_count || 0) } catch { /* ignore */ }
 }
 const selected = ref<any>(null)
 const detailVisible = ref(false)
@@ -170,7 +183,7 @@ function formatTime(iso: string) {
   if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
   return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`
 }
-onMounted(() => { fetchUnreadCount(); fetchNotifications(); connectWebSocket() })
+onMounted(() => { fetchUnreadCount(); fetchAgentEventCount(); fetchNotifications(); connectWebSocket(); window.addEventListener('omniaide:agent-event', fetchAgentEventCount) })
 onUnmounted(() => {
   disposed = true
   if (reconnectTimer) clearTimeout(reconnectTimer)

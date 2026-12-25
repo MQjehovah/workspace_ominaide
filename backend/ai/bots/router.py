@@ -327,104 +327,22 @@ async def decide_approval(
     payload: ApprovalDecision,
     user: dict = Depends(get_current_user),
 ):
-    run_id = None
-    async with async_session() as db:
-        approval = (
-            await db.execute(
-                select(Approval).where(
-                    Approval.id == approval_id,
-                    Approval.user_id == user["id"],
-                )
-            )
-        ).scalar_one_or_none()
-        if approval is None:
-            raise HTTPException(status_code=404, detail="Approval not found")
-        if approval.status != "pending":
-            raise HTTPException(status_code=409, detail="Approval already decided")
+    from ai.bots.approvals import (
+        ApprovalAlreadyDecided,
+        ApprovalNotFound,
+        apply_approval_decision,
+    )
 
-        approval.status = "approved" if payload.approved else "denied"
-        approval.reason = payload.reason
-        approval.decided_at = datetime.utcnow()
-
-        run = (
-            await db.execute(select(Run).where(Run.id == approval.run_id))
-        ).scalar_one_or_none()
-
-        if payload.approved and payload.remember:
-            from datetime import timedelta
-
-            from ai.cognition.models import CapabilityGrant
-
-            scope = payload.scope if payload.scope in ("once", "goal", "session", "day", "always") else "always"
-            expires_at = None
-            if scope == "once":
-                expires_at = datetime.utcnow() + timedelta(minutes=5)
-            elif scope == "day":
-                expires_at = datetime.utcnow() + timedelta(days=1)
-            grant_scope = {}
-            if run is not None:
-                if scope == "goal":
-                    grant_scope["goal_id"] = run.goal_id
-                elif scope == "session":
-                    grant_scope["session_id"] = run.session_id
-            db.add(CapabilityGrant(
-                user_id=user["id"],
-                bot_id=approval.bot_id,
-                capability_key=(approval.capability_key or approval.tool_name)[:160],
-                decision="allow",
-                scope=scope,
-                constraints={"approval_id": approval.id},
-                expires_at=expires_at,
-                **grant_scope,
-            ))
-
-        if run is not None and run.status in ("waiting_approval", "queued"):
-            run.status = "queued"
-            run_id = run.id
-
-        try:
-            from core.events.bus import record_event
-            from activities.preview import preview_arguments
-
-            approved = bool(payload.approved)
-            await record_event(
-                db, user["id"], "approval.decided", "approval", approval.id,
-                f"{'批准' if approved else '拒绝'}工具调用：{approval.tool_name}",
-                {
-                    "approval_id": approval.id,
-                    "run_id": approval.run_id,
-                    "bot_id": approval.bot_id,
-                    "tool_name": approval.tool_name,
-                    "risk_level": approval.risk_level,
-                    "approved": approved,
-                    "remember": bool(payload.remember),
-                    "reason": payload.reason,
-                    "arguments_preview": preview_arguments(approval.arguments),
-                },
-            )
-        except Exception as e:
-            log.warning(f"[approvals] activity record failed: {e}")
-
-        await db.commit()
-        await db.refresh(approval)
-
-    if run_id is not None:
-        runner.enqueue_run(run_id)
     try:
-        from core.wschannel.hub import host_channel
-
-        await host_channel.broadcast(
+        return await apply_approval_decision(
             user["id"],
-            "approvals",
-            {
-                "type": "approval_decided",
-                "approval_id": approval.id,
-                "run_id": approval.run_id,
-                "status": approval.status,
-                "approved": bool(payload.approved),
-                "remember": bool(payload.remember),
-            },
+            approval_id,
+            approved=bool(payload.approved),
+            remember=bool(payload.remember),
+            reason=payload.reason,
+            scope=payload.scope,
         )
-    except Exception as e:
-        log.warning(f"[approvals] decision broadcast failed: {e}")
-    return approval
+    except ApprovalNotFound:
+        raise HTTPException(status_code=404, detail="Approval not found")
+    except ApprovalAlreadyDecided:
+        raise HTTPException(status_code=409, detail="Approval already decided")

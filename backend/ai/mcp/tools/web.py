@@ -109,6 +109,22 @@ def parse_bing_results(html: str, max_results: int = 5) -> list[dict]:
     return results
 
 
+async def search_web_results(query: str, max_results: int = 5) -> list[dict]:
+    """Structured Bing results for research pipelines (no formatted text)."""
+    query = (query or "").strip()
+    if not query:
+        return []
+    max_results = min(max(int(max_results or 5), 1), 10)
+    async with httpx.AsyncClient(headers=HEADERS, timeout=20, follow_redirects=True) as client:
+        resp = await client.get(
+            settings.web_search_url,
+            params={"q": query, "setlang": "zh-CN"},
+        )
+    if resp.status_code >= 400:
+        return []
+    return parse_bing_results(resp.text, max_results)
+
+
 async def web_search(user_id: int, args: dict) -> MCPCallResponse:
     query = (args.get("query") or "").strip()
     if not query:

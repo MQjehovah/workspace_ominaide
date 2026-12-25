@@ -64,6 +64,13 @@ async def now(
     return await get_situation(user["id"], force=refresh)
 
 
+@situation_router.post("/proactive/run")
+async def run_proactive(user: dict = Depends(get_current_user)):
+    from ai.cognition.proactive import generate_proactive
+
+    return await generate_proactive(user["id"], trigger="manual")
+
+
 @situation_router.get("/evals")
 async def evals_report(user: dict = Depends(get_current_user)):
     from evals.cognition import load_report

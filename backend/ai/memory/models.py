@@ -84,3 +84,40 @@ class MemoryEdge(Base):
     relation = Column(String(32), default="mentions")
     weight = Column(Integer, default=50)
     created_at = Column(DateTime, server_default=func.now())
+
+
+class MemoryBlock(Base):
+    """User-readable core memory block (identity, preferences, current focus...)."""
+
+    __tablename__ = "memory_blocks"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    bot_id = Column(Integer, ForeignKey("bots.id", ondelete="SET NULL"), nullable=True, index=True)
+    title = Column(String(120), nullable=False)
+    block_type = Column(String(24), default="identity", nullable=False)
+    content = Column(Text, nullable=False, default="")
+    importance = Column(Integer, default=60)
+    pinned = Column(Boolean, default=False, nullable=False)
+    auto_update = Column(Boolean, default=True, nullable=False)
+    status = Column(String(20), default="active", nullable=False, index=True)
+    source = Column(String(24), default="manual", nullable=False)
+    version = Column(Integer, default=1, nullable=False)
+    data = Column(JSON, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class MemorySleepRun(Base):
+    """Audit trail of idle/sleep-time memory consolidation runs."""
+
+    __tablename__ = "memory_sleep_runs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    trigger = Column(String(20), default="idle", nullable=False)
+    status = Column(String(20), default="running", nullable=False, index=True)
+    summary = Column(JSON, nullable=True)
+    error = Column(Text, nullable=True)
+    started_at = Column(DateTime, server_default=func.now(), index=True)
+    finished_at = Column(DateTime, nullable=True)

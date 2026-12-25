@@ -372,10 +372,14 @@ async def _recent_projects(user_id: int, limit: int = 3) -> list[dict]:
 
 async def _memory_lines(user_id: int, limit: int = 5) -> list[str]:
     try:
+        from ai.memory.blocks import blocks_for_context
         from ai.memory.service import list_records
 
+        blocks = await blocks_for_context(user_id, limit=3)
+        lines = [f"[记忆块·{row.title}] {row.content}" for row in blocks if row.content]
         records = await list_records(user_id, "", limit)
-        return [row.content for row in records[:limit]]
+        lines.extend(row.content for row in records[:limit])
+        return lines
     except Exception:
         return []
 

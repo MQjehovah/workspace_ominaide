@@ -54,6 +54,8 @@ async def lifespan(app: FastAPI):
     import plugins.dingtalk.backend.models  # noqa
     import ai.cognition.models  # noqa
     import ai.memory.models  # noqa
+    import ai.research.models  # noqa
+    import ai.agent_events.models  # noqa
     import ai.entities.models  # noqa
     import plugins.books.backend.models  # noqa
     import plugins.sources.backend.models  # noqa
@@ -84,6 +86,7 @@ async def lifespan(app: FastAPI):
     from ai.skills.jobs import JOBS as BRIEF_JOBS
     from ai.memory.jobs import JOBS as MEMORY_JOBS
     from ai.cognition.jobs import JOBS as COGNITION_JOBS
+    import ai.research.jobs  # noqa: F401
 
     for job in [*BRIEF_JOBS, *INSIGHT_JOBS, *MEMORY_JOBS, *COGNITION_JOBS]:
         periodic_scheduler.register(job)
@@ -225,6 +228,12 @@ app.include_router(insights_router)
 
 from ai.memory.router import router as memory_router
 app.include_router(memory_router)
+
+from ai.research.router import router as research_router
+app.include_router(research_router)
+
+from ai.agent_events.router import router as agent_events_router
+app.include_router(agent_events_router)
 
 from core.observability.router import router as metrics_router
 app.include_router(metrics_router)

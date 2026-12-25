@@ -315,6 +315,163 @@ async def _reply_error(ws, payload: dict, error: str) -> None:
     await host_channel.send_to_ws(ws, CHANNEL, message)
 
 
+async def _track_agent_event(user_id: int, machine_id: str, payload: dict) -> None:
+    """Mirror actionable OpenCode/vibecoding events into unified AgentEvents."""
+    try:
+        from ai.agent_events.service import emit_event, resolve_by_dedupe
+    except Exception:
+        return
+    message_type = str(payload.get("type") or "")
+    try:
+        if message_type == "oc.event":
+            event = str(payload.get("event") or "")
+            session_id = str(payload.get("session_id") or "")
+            data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+            if not session_id:
+                return
+            if event == "permission.asked":
+                permission_id = str(data.get("request_id") or data.get("id") or "")
+                if not permission_id:
+                    return
+                action = str(data.get("action") or data.get("title") or "需要确认")
+                message_text = str(data.get("message") or "")
+                resources = data.get("resources") if isinstance(data.get("resources"), list) else []
+                await emit_event(
+                    user_id,
+                    "permission",
+                    title=f"权限确认 · {action}",
+                    body="\n".join([x for x in [message_text, *[str(r) for r in resources[:4]]] if x]),
+                    source="opencode",
+                    source_id=f"{machine_id}:{session_id}:{permission_id}",
+                    session_id=session_id,
+                    machine_id=machine_id,
+                    payload={
+                        "machine_id": machine_id,
+                        "session_id": session_id,
+                        "permission_id": permission_id,
+                        "request_id": permission_id,
+                        "action": action,
+                        "title": action,
+                        "message": message_text,
+                        "resources": resources,
+                    },
+                    dedupe_key=f"permission:{machine_id}:{session_id}:{permission_id}",
+                    requires_action=True,
+                    priority=95,
+                )
+            elif event == "permission.replied":
+                permission_id = str(data.get("request_id") or data.get("id") or "")
+                if permission_id:
+                    await resolve_by_dedupe(
+                        user_id,
+                        f"permission:{machine_id}:{session_id}:{permission_id}",
+                        resolution={"reply": str(data.get("reply") or data.get("decision") or "")},
+                    )
+            elif event == "form.created":
+                form = data.get("form") if isinstance(data.get("form"), dict) else {}
+                form_id = str(data.get("form_id") or form.get("id") or data.get("id") or "")
+                if not form_id:
+                    return
+                title = str(data.get("title") or form.get("title") or "需要你的选择")
+                fields = data.get("fields") if isinstance(data.get("fields"), list) else (form.get("fields") if isinstance(form.get("fields"), list) else [])
+                await emit_event(
+                    user_id,
+                    "form",
+                    title=f"需要选择 · {title}",
+                    body="请选择后继续",
+                    source="opencode",
+                    source_id=f"{machine_id}:{session_id}:{form_id}",
+                    session_id=session_id,
+                    machine_id=machine_id,
+                    payload={
+                        "machine_id": machine_id,
+                        "session_id": session_id,
+                        "form_id": form_id,
+                        "title": title,
+                        "form": form,
+                        "fields": fields,
+                    },
+                    dedupe_key=f"form:{machine_id}:{session_id}:{form_id}",
+                    requires_action=True,
+                    priority=95,
+                )
+            elif event in ("form.replied", "form.cancelled"):
+                form_id = str(data.get("form_id") or data.get("id") or "")
+                if form_id:
+                    await resolve_by_dedupe(
+                        user_id,
+                        f"form:{machine_id}:{session_id}:{form_id}",
+                        resolution={"reply": data.get("answer") or data.get("message") or "cancelled"},
+                    )
+            elif event in ("session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"):
+                from core.wschannel import coding_sessions
+
+                done = event == "session.execution.succeeded"
+                failed = event == "session.execution.failed"
+                try:
+                    await coding_sessions.set_running(user_id, machine_id, session_id, False)
+                except Exception:
+                    pass
+                state = "已完成" if done else "执行失败" if failed else "已中断"
+                title = str(data.get("title") or data.get("session_title") or f"OpenCode {session_id[:10]}")
+                body = str(data.get("error") or data.get("message") or data.get("text") or "")[:300]
+                stamp = str(payload.get("ts") or int(time.time() * 1000))
+                await emit_event(
+                    user_id,
+                    "task_completed" if done else "task_failed",
+                    title=f"OpenCode {state} · {title}",
+                    body=body,
+                    source="opencode",
+                    source_id=f"{machine_id}:{session_id}:{stamp}",
+                    session_id=session_id,
+                    machine_id=machine_id,
+                    payload={
+                        "machine_id": machine_id,
+                        "session_id": session_id,
+                        "state": "completed" if done else "failed" if failed else "interrupted",
+                        "link": f"/vibecoding?session={session_id}&machine={machine_id}",
+                    },
+                    dedupe_key=f"opencode_task:{machine_id}:{session_id}:{event}:{stamp}",
+                    requires_action=False,
+                    priority=40 if failed else 30,
+                )
+        elif message_type == "task.event":
+            event = str(payload.get("event") or "")
+            data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+            task_id = str(payload.get("task_id") or "")
+            if not task_id:
+                return
+            if event in ("done", "failed") or (event == "milestone" and data.get("stage") == "cancelled"):
+                stamp = str(payload.get("ts") or int(time.time() * 1000))
+                failed = event == "failed"
+                cancelled = event == "milestone"
+                tool_name = str(data.get("tool") or payload.get("tool") or "vibecoding")
+                project = str(data.get("project_name") or data.get("project") or payload.get("project") or "")
+                state = "已取消" if cancelled else "失败" if failed else "完成"
+                body = str(data.get("error") or data.get("output") or "")[:300]
+                await emit_event(
+                    user_id,
+                    "task_failed" if failed else "task_completed",
+                    title=f"VibeCoding {state} · {project or tool_name}",
+                    body=body,
+                    source="vibecoding",
+                    source_id=f"{task_id}:{event}:{stamp}",
+                    machine_id=machine_id or str(payload.get("machine_id") or ""),
+                    payload={
+                        "task_id": task_id,
+                        "tool": tool_name,
+                        "project": project,
+                        "state": state,
+                        "machine_id": machine_id or payload.get("machine_id"),
+                    },
+                    dedupe_key=f"vibetask:{task_id}:{event}:{stamp}",
+                    requires_action=False,
+                    priority=40 if failed else 30,
+                )
+    except Exception as exc:
+        log.debug(f"[vibecoding] unified event failed: {exc}")
+
+
 async def _handle_message(user_id: int, machine_id: str, payload: dict, ws) -> None:
     message_type = str(payload.get("type") or "")
 
@@ -344,6 +501,7 @@ async def _handle_message(user_id: int, machine_id: str, payload: dict, ws) -> N
                     return
         if message_type == "task.event":
             _remember_task(payload)
+            await _track_agent_event(user_id, machine_id, payload)
             await host_channel.broadcast_to_viewers(user_id, CHANNEL, payload)
             return
         if message_type in ("projects.response", "oc.response"):
@@ -361,6 +519,7 @@ async def _handle_message(user_id: int, machine_id: str, payload: dict, ws) -> N
             await host_channel.broadcast_to_viewers(user_id, CHANNEL, payload)
             return
         if message_type == "oc.event":
+            await _track_agent_event(user_id, machine_id, payload)
             await _broadcast_coding_event(user_id, payload)
             return
         if message_type in ("oc.sessions", "oc.machines"):

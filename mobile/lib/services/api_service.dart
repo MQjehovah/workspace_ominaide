@@ -1764,6 +1764,34 @@ class ApiService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> listAgentEvents({
+    String status = 'pending',
+    int limit = 50,
+  }) async {
+    final res = await get('/agent-events?status=$status&limit=$limit');
+    if (res.statusCode != 200) return [];
+    final data = decodeJson(res);
+    final items = data is Map ? data['items'] : null;
+    if (items is! List) return [];
+    return items
+        .whereType<Map>()
+        .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> actAgentEvent(
+    int id,
+    String action, {
+    Map<String, dynamic>? data,
+  }) async {
+    final res = await post('/agent-events/$id/act', {
+      'action': action,
+      if (data != null) 'data': data,
+    });
+    if (res.statusCode != 200) throw Exception(_extractError(res));
+    return _asMap(decodeJson(res));
+  }
+
   Future<List<Map<String, dynamic>>> pendingApprovals() async {
     final res = await get('/approvals?status=pending');
     if (res.statusCode != 200) return [];

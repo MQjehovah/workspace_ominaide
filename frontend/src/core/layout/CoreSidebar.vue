@@ -22,6 +22,10 @@
         <el-icon><Connection /></el-icon>
         <span>协同</span>
       </el-menu-item>
+      <el-menu-item index="/research">
+        <el-icon><Search /></el-icon>
+        <span>深度研究</span>
+      </el-menu-item>
       <el-menu-item index="/activities">
         <el-icon><TrendCharts /></el-icon>
         <span>活动</span>
@@ -122,7 +126,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   Folder, Document, User, Monitor, Setting, SwitchButton,
   DataAnalysis, Calendar, Promotion, TrendCharts, Cellphone, Cpu, ChatDotRound,
-  Message, ChatLineRound, Connection, Odometer, Collection, Box,
+  Message, ChatLineRound, Connection, Odometer, Collection, Box, Search,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 

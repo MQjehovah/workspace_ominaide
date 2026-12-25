@@ -594,6 +594,12 @@ async def build_memory_context(
     vec: list[float] | None = None,
 ) -> str | None:
     try:
+        from ai.memory.blocks import build_blocks_context
+
+        parts: list[str] = []
+        blocks_ctx = await build_blocks_context(user_id, limit=6)
+        if blocks_ctx:
+            parts.append(blocks_ctx)
         rows: list[MemoryRecord] = []
         if query:
             try:
@@ -604,14 +610,16 @@ async def build_memory_context(
             rows = await list_records(user_id, query or "", limit)
         if not rows and query:
             rows = await list_records(user_id, "", limit)
-        if not rows:
+        if rows:
+            await _touch_records(user_id, [r.id for r in rows[:limit]])
+            lines = []
+            for r in rows[:limit]:
+                origin = "" if (r.source_type or "chat") in ("chat", "manual") else f"/{r.source_type}"
+                lines.append(f"- [{r.kind}{origin}] {r.content}")
+            parts.append("【长期记忆】\n" + "\n".join(lines))
+        if not parts:
             return None
-        await _touch_records(user_id, [r.id for r in rows[:limit]])
-        lines = []
-        for r in rows[:limit]:
-            origin = "" if (r.source_type or "chat") in ("chat", "manual") else f"/{r.source_type}"
-            lines.append(f"- [{r.kind}{origin}] {r.content}")
-        return ("【长期记忆】\n" + "\n".join(lines))[:1600]
+        return "\n\n".join(parts)[:2800]
     except Exception:
         return None
 

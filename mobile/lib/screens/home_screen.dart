@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/opencode_models.dart';
 import '../services/approval_service.dart';
+import '../services/agent_event_service.dart';
 import '../services/local_reminder_service.dart';
 import '../services/meeting_job_monitor.dart';
 import '../services/notification_router.dart';
@@ -39,6 +40,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     ApprovalService().start();
+    AgentEventService().start();
     NotificationService().start(
       _showNotification,
       onMessage: _onRealtimeMessage,
@@ -65,6 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _meetingMonitor.stop();
     NotificationService().stop();
     ApprovalService().stop();
+    AgentEventService().stop();
     super.dispose();
   }
 

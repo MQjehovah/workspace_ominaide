@@ -19,6 +19,7 @@ from ai.mcp.tools.schedule import TOOLS as SCHEDULE_TOOLS
 from ai.mcp.tools.skills import TOOLS as SKILL_TOOLS
 from ai.mcp.tools.local import TOOLS as LOCAL_TOOLS
 from ai.mcp.tools.google import TOOLS as GOOGLE_TOOLS
+from ai.mcp.tools.opencode_agents import TOOLS as OPENCODE_AGENT_TOOLS
 from ai.mcp.gateway import TOOLS as GATEWAY_TOOL_DEFS
 
 
@@ -54,6 +55,8 @@ def register_core_tools():
     for tool, handler in GOOGLE_TOOLS:
         # External authorization plugin, but still a plugin tool.
         tool.source = "plugin"
+        tool_registry.register(tool, handler)
+    for tool, handler in OPENCODE_AGENT_TOOLS:
         tool_registry.register(tool, handler)
     for tool, handler in GATEWAY_TOOL_DEFS:
         tool_registry.register(tool, handler)
