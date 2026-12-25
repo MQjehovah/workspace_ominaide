@@ -227,6 +227,30 @@ async def _run_skill(routine: BotRoutine, params: dict) -> dict:
     }
 
 
+async def _run_memory_sleep(routine: BotRoutine, params: dict) -> dict:
+    from ai.memory.sleep_time import consolidate_user, should_run_sleep
+
+    only_when_idle = params.get("only_when_idle", True)
+    force = bool(params.get("force", False))
+    if only_when_idle and not force:
+        ok, reason = await should_run_sleep(
+            routine.user_id,
+            idle_minutes=params.get("idle_minutes"),
+            min_interval_minutes=params.get("min_interval_minutes"),
+        )
+        if not ok:
+            return {"skipped": True, "reason": reason}
+    result = await consolidate_user(routine.user_id, trigger="automation")
+    return {
+        "skipped": False,
+        "blocks": result.get("blocks") or {},
+        "proactive": result.get("proactive") or {},
+        "candidates": result.get("candidates") or {},
+        "records": result.get("records", 0),
+        "summary": result,
+    }
+
+
 async def _run_agent(routine: BotRoutine, params: dict) -> dict:
     from ai.bots import runner
 
@@ -261,6 +285,8 @@ async def _execute_action(routine: BotRoutine, action: dict) -> dict:
         return await _run_agent(routine, params)
     if action_type == "skill":
         return await _run_skill(routine, params)
+    if action_type == "memory_sleep":
+        return await _run_memory_sleep(routine, params)
     raise ValueError(f"unsupported action: {action_type}")
 
 

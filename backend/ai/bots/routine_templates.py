@@ -6,6 +6,32 @@ a routine with the user's bot in one call.
 
 ROUTINE_TEMPLATES: list[dict] = [
     {
+        "key": "memory_sleep",
+        "name": "记忆空闲整理",
+        "description": "每 30 分钟检查一次；用户空闲时整理长期记忆、刷新核心记忆块，并生成主动提案。",
+        "trigger_type": "cron",
+        "cron_expr": "*/30 * * * *",
+        "spec": {
+            "version": 1,
+            "name": "记忆空闲整理",
+            "description": "空闲时整理记忆块、长期记忆与主动提案",
+            "enabled": True,
+            "trigger": {"type": "schedule", "cron": "*/30 * * * *"},
+            "match": "all",
+            "conditions": [],
+            "actions": [
+                {
+                    "type": "memory_sleep",
+                    "params": {
+                        "only_when_idle": True,
+                        "idle_minutes": 15,
+                        "min_interval_minutes": 120,
+                    },
+                }
+            ],
+        },
+    },
+    {
         "key": "daily_memory",
         "name": "每日记忆整理",
         "description": "每天凌晨回顾聊天、邮件、钉钉和活动，形成长期记忆；高置信度自动通过。",

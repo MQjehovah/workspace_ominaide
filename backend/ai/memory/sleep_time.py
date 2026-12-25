@@ -161,3 +161,43 @@ async def consolidate_user(user_id: int, *, trigger: str = "idle") -> dict:
                     row.finished_at = datetime.now()
                     await db.commit()
             raise
+
+async def should_run_sleep(
+    user_id: int,
+    *,
+    idle_minutes: int | None = None,
+    min_interval_minutes: int | None = None,
+) -> tuple[bool, str]:
+    """Return whether an idle consolidation should run for this user."""
+    from datetime import timedelta
+
+    from sqlalchemy import func
+
+    from activities.models import UserActivity
+
+    idle = int(idle_minutes if idle_minutes is not None else (settings.memory_sleep_idle_minutes or 15))
+    interval = int(
+        min_interval_minutes
+        if min_interval_minutes is not None
+        else (settings.memory_sleep_min_interval_minutes or 120)
+    )
+    now = datetime.now()
+    async with async_session() as db:
+        last_activity = (await db.execute(
+            select(func.max(UserActivity.created_at)).where(UserActivity.user_id == user_id)
+        )).scalar_one_or_none()
+        if last_activity is not None and last_activity > now - timedelta(minutes=max(1, idle)):
+            return False, "user_active"
+        last_run = (await db.execute(
+            select(MemorySleepRun)
+            .where(MemorySleepRun.user_id == user_id)
+            .order_by(MemorySleepRun.id.desc())
+            .limit(1)
+        )).scalar_one_or_none()
+        if last_run is not None:
+            if last_run.status == "running":
+                return False, "already_running"
+            if last_run.started_at is not None and last_run.started_at > now - timedelta(minutes=max(1, interval)):
+                return False, "recently_consolidated"
+    return True, "ok"
+

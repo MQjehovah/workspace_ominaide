@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-ActionType = Literal["notify", "todo", "event", "note", "skill", "agent"]
+ActionType = Literal["notify", "todo", "event", "note", "skill", "agent", "memory_sleep"]
 
 
 class Trigger(BaseModel):

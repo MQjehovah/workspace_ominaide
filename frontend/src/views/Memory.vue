@@ -439,10 +439,10 @@
               · 主动发现 {{ sleepLatest.summary.proactive.created }} 条
             </template>
           </p>
-          <p class="muted" v-else>空闲时会自动整理长期记忆、刷新记忆块并发现值得主动推进的事。</p>
+          <p class="muted" v-else>空闲时由 Bot 自动化「记忆空闲整理」整理长期记忆、刷新记忆块并发现值得主动推进的事。</p>
         </div>
         <div class="blocks-actions">
-          <el-button size="small" :loading="sleepRunning" @click="runSleepTime">立即整理</el-button>
+          <el-button size="small" @click="goAutomation">Bot 自动化</el-button>
           <el-button size="small" type="primary" @click="openBlockDialog()">新建记忆块</el-button>
         </div>
       </div>
@@ -645,7 +645,6 @@ const candidates = ref<any[]>([])
 const records = ref<any[]>([])
 const blocks = ref<any[]>([])
 const sleepStatus = ref<any>({ latest: null, runs: [] })
-const sleepRunning = ref(false)
 const blockDialogOpen = ref(false)
 const blockSaving = ref(false)
 const blockForm = reactive<any>({
@@ -1241,20 +1240,8 @@ async function deleteBlock(block: any) {
   }
 }
 
-async function runSleepTime() {
-  if (sleepRunning.value) return
-  sleepRunning.value = true
-  try {
-    const { data } = await client.post('/memory/sleep-time/run')
-    ElMessage.success(
-      `整理完成：记忆块 +${data?.blocks?.created || 0}/~${data?.blocks?.updated || 0}，主动发现 ${data?.proactive?.created || 0} 条`
-    )
-    await Promise.all([reloadBlocks(), loadMemory()])
-  } catch (e: any) {
-    ElMessage.error(e?.response?.data?.detail || '整理失败')
-  } finally {
-    sleepRunning.value = false
-  }
+function goAutomation() {
+  router.push({ path: '/bots', query: { tab: 'routines' } })
 }
 
 async function approveCandidate(c: any) {
